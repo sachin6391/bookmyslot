@@ -349,3 +349,39 @@ slipped through, the worker skips it because the booking's start time no longer 
 5. **Why limit customer reschedules?**
    Rescheduling must not become a way around the cancellation policy. Owners have context, so they aren't limited.
 
+---
+
+## Phase 11 — End-to-end tests (Playwright)
+
+### How I explain it
+"The API already had integration tests. Phase 11 tests what a user actually does in a real browser. There are
+three journeys: a guest books a free service; a customer registers, pays, reschedules, then cancels and sees the
+refund; and the owner sees a new booking appear on the dashboard live, without reloading.
+
+The tests are **self-contained**. Playwright's `webServer` starts an e2e API (`e2e-server.ts`) with an in-memory
+MongoDB *replica set* (transactions need one), in-memory Redis, a fake Razorpay gateway and a fixed seed. It also
+starts a production build of the Next.js client, pointed at that API. Both run on their own ports, so the tests need
+nothing installed, never touch real data, and run the same way on my laptop and in GitHub Actions.
+
+**Payments without Razorpay.** I intercept the `checkout.razorpay.com` script with `page.route` and serve a tiny
+stand-in. When it 'pays', it calls a function exposed from the test process, which signs
+`order_id|payment_id` with the test key secret. The browser then sends that to `/payments/verify` exactly like
+real Checkout would, so the server's real HMAC verification still runs. Only the third party is faked, not my code.
+
+**Not flaky by design.** Locators are by role and label, like a user sees the page, not CSS classes. I wait on real
+signals instead of sleeping. For the live test I wait until the Socket.io websocket receives its `40` (connected)
+frame before creating the booking. Every run uses unique emails, so tests also pass against an e2e server reused
+from a previous run. CI runs it as its own job and uploads the trace and screenshots when it fails."
+
+### Questions
+1. **What's the difference between your integration tests and E2E tests?**
+   Integration tests call the API with Supertest and check the database: fast and precise. E2E tests drive the real UI in Chromium through the Next.js proxy, cookies, Socket.io and the browser checkout flow. They catch wiring bugs the API tests can't see.
+2. **How do you test payments without hitting Razorpay?**
+   On the server, the gateway is an interface, and the e2e server swaps in a fake. In the browser, the Checkout script is replaced with a stand-in that returns a correctly signed response, so signature verification is still real.
+3. **How do you keep E2E tests from being flaky?**
+   Role/label locators, Playwright's auto-waiting assertions, waiting on real events (the websocket connect frame) instead of timeouts, one worker against one seeded backend, and unique data per run.
+4. **Why a production build instead of `next dev`?**
+   It's what users get: no dev-only behaviour, and the same build CI ships. It also lets the e2e stack run on its own port next to my normal dev server.
+5. **Why only three E2E tests?**
+   They're slow and expensive compared to API tests, so they cover the money-critical journeys end to end. The edge cases (races, policies, idempotency) live in the 53 faster integration tests.
+

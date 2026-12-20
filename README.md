@@ -34,7 +34,7 @@ The owner watches new bookings arrive live on a dashboard with revenue and busie
 | Data | MongoDB (Mongoose 9) with transactions, Redis (ioredis) |
 | Jobs / realtime | BullMQ, Socket.io |
 | Payments | Razorpay (test mode) |
-| Testing | Vitest, Supertest, mongodb-memory-server (replica set), ioredis-mock |
+| Testing | Vitest, Supertest, mongodb-memory-server (replica set), ioredis-mock, Playwright (E2E) |
 | DevOps | Docker (multi-stage), docker-compose, GitHub Actions, Vercel, Render, MongoDB Atlas, Upstash |
 
 ## Architecture
@@ -217,9 +217,17 @@ jobs (reminders) are switched off. Everything else works.
 ### Tests
 ```bash
 cd server
-npm test        # 34 tests: auth, tenant isolation, slot engine, concurrency, payments, webhooks, sockets, analytics
+npm test        # 53 tests: auth, tenant isolation, slot engine, concurrency, payments, refunds, reschedule, webhooks, sockets, analytics
 npm run lint    # ESLint + tsc --noEmit
+
+cd ../client
+npx playwright install chromium   # once
+npm run e2e     # browser tests: guest booking, paid booking -> reschedule -> cancel with refund, live dashboard
 ```
+The E2E run is self-contained: Playwright starts `server/src/scripts/e2e-server.ts` (in-memory MongoDB replica set,
+in-memory Redis, fake Razorpay, fixed seed) on port 5055 and a production build of the client on port 3100, so it
+does not touch your dev servers or data. In the browser, Razorpay Checkout is replaced by a stand-in that returns a
+correctly signed response, so the real server-side signature check still runs.
 On Windows, if the downloaded MongoDB test binary fails to start (missing VC++ runtime), point the tests at your
 installed `mongod` with `MONGOMS_SYSTEM_BINARY=C:/Program Files/MongoDB/Server/<version>/bin/mongod.exe` in `server/.env`.
 
@@ -241,7 +249,6 @@ _Add your own screenshots to `docs/screenshots/`._
 - Socket.io Redis adapter for multiple API instances
 - Recurring appointments and Google Calendar sync
 - SMS or WhatsApp reminders
-- Playwright end-to-end tests for the booking flow
 
 ## License
 MIT
