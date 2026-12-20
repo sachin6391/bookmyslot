@@ -34,3 +34,34 @@ frontend is on Vercel and the API is on Render."
    Same reason as passwords: if the database leaks, the attacker cannot use the stored values as tokens.
 5. **Why validate env variables with Zod?**
    The server crashes at startup with a clear message instead of failing later at runtime with `undefined` keys.
+
+---
+
+## Phase 2 — Business setup (multi-tenant)
+
+### How I explain it
+"Each business is a tenant. An owner registers, then creates one business, which gets a unique slug used in the
+public booking link. In the same MongoDB transaction I create the business and save its id on the owner's user,
+so I never get a business without an owner or an owner pointing to nothing. After that I issue a fresh access
+token, because the token now has to carry the `businessId` claim.
+
+Every tenant collection — services, staff, holidays, and later bookings — has a `businessId` field with an index.
+The `businessId` always comes from the verified JWT, never from the request body. Every query filters by it,
+for example `findOneAndUpdate({ _id: id, businessId })`. So if owner B sends owner A's service id, the query finds
+nothing and returns 404. I have a test that proves this isolation.
+
+Working hours are stored as 7 days with `HH:mm` strings in the business timezone. Staff can override them.
+Holidays can close the whole business or one staff member for a date. Services and staff are soft-deleted
+(archived), because old bookings still point to them."
+
+### Questions
+1. **How do you make the app multi-tenant?**
+   Shared database, shared collections, and a `businessId` on every tenant document. The id comes from the JWT and every query filters by it.
+2. **Why take `businessId` from the token and not the request?**
+   The client can send anything. The token is signed by the server, so the user cannot pretend to be another business.
+3. **Why return 404 instead of 403 for another tenant's record?**
+   A 403 confirms the record exists. A 404 leaks nothing about other tenants.
+4. **Why soft delete services and staff?**
+   Past bookings and revenue reports reference them. Hard delete would break history.
+5. **What are other multi-tenancy designs?**
+   Database-per-tenant or schema-per-tenant give stronger isolation but cost more to run. Shared collections with a tenant key are the usual choice for a SaaS with many small tenants.
