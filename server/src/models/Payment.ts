@@ -1,6 +1,8 @@
 import { Schema, model, type Types } from 'mongoose';
 
-export const PAYMENT_STATUSES = ['created', 'paid', 'failed', 'refund_required'] as const;
+// refund_pending: refund asked for (or must be asked for) at the gateway; refunded/refund_failed come from it.
+export const PAYMENT_STATUSES = ['created', 'paid', 'failed', 'refund_pending', 'refunded', 'refund_failed'] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 export interface IPayment {
   _id: Types.ObjectId;
@@ -10,8 +12,12 @@ export interface IPayment {
   razorpayPaymentId?: string;
   amountInPaise: number;
   currency: string;
-  status: (typeof PAYMENT_STATUSES)[number];
+  status: PaymentStatus;
   failureReason?: string;
+  refundId?: string;
+  refundAmountInPaise?: number;
+  refundReason?: string;
+  refundedAt?: Date;
 }
 
 const paymentSchema = new Schema<IPayment>(
@@ -24,6 +30,10 @@ const paymentSchema = new Schema<IPayment>(
     currency: { type: String, default: 'INR' },
     status: { type: String, enum: PAYMENT_STATUSES, default: 'created' },
     failureReason: String,
+    refundId: { type: String, index: true, sparse: true },
+    refundAmountInPaise: Number,
+    refundReason: String,
+    refundedAt: Date,
   },
   { timestamps: true },
 );

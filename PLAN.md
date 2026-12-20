@@ -140,7 +140,8 @@ Indexes: **unique `(staffId, startAt)` partial on `holdsSlot: true`** (last line
 | method | path |
 |---|---|
 | GET | /bookings?from&to&status&staffId |
-| PATCH | /bookings/:id/cancel |
+| PATCH | /bookings/:id/cancel — paid booking: refund per cancellation policy |
+| POST | /bookings/:id/refund/retry — owner retries a refund that failed at the gateway |
 | GET | /bookings/me (customer) |
 
 ### Public (no login)
@@ -179,3 +180,12 @@ Client connects with access token -> joins room `business:<id>`. Events: `bookin
 | 6 | Owner dashboard with charts, public booking page `/b/[businessSlug]` |
 | 7 | Dockerfile, docker-compose, GitHub Actions CI, deploy guide (Vercel, Render, Atlas, Upstash) |
 | 8 | README with mermaid architecture |
+| 9 | Refunds: Razorpay Refunds API, cancellation policy (full refund until N hours, then X%), auto-refund of late payments, `refund.*` webhooks, owner retry |
+| 10 | Reschedule: move a confirmed booking to a new time in one transaction (same service, no new payment), reminders re-scheduled |
+| 11 | Playwright E2E for the booking flow (free + paid with a fake Razorpay), self-contained e2e server, CI job |
+
+### Refund rules (phase 9)
+- Business fields `freeCancelHours` (default 24) and `lateCancelRefundPercent` (default 50).
+- Customer cancels ≥ `freeCancelHours` before start: full refund; later: `lateCancelRefundPercent`, rounded down to whole paise. Owner/staff cancels: always full.
+- Payment statuses: `created -> paid -> refund_pending -> refunded | refund_failed` (`refund_failed -> refund_pending` on retry). The booking keeps a copy `refund: { status, amountInPaise }` for lists.
+- A payment that arrives for a booking that is cancelled/failed/expired and whose slot is gone is refunded in full automatically.

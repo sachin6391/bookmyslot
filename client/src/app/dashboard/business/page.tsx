@@ -38,6 +38,8 @@ function BusinessForm({ initial }: { initial: Business }) {
           slotIntervalMin: form.slotIntervalMin,
           minNoticeMin: form.minNoticeMin,
           bookingWindowDays: form.bookingWindowDays,
+          freeCancelHours: form.freeCancelHours,
+          lateCancelRefundPercent: form.lateCancelRefundPercent,
           workingHours: form.workingHours,
         },
       });
@@ -103,6 +105,19 @@ function BusinessForm({ initial }: { initial: Business }) {
             <Input type="number" min={1} value={form.bookingWindowDays} onChange={(e) => set("bookingWindowDays", Number(e.target.value))} />
           </Field>
         </div>
+      </Card>
+      <Card title="Cancellation policy">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Full refund until (hours before)">
+            <Input type="number" min={0} max={168} value={form.freeCancelHours} onChange={(e) => set("freeCancelHours", Number(e.target.value))} />
+          </Field>
+          <Field label="Refund after that (%)">
+            <Input type="number" min={0} max={100} value={form.lateCancelRefundPercent} onChange={(e) => set("lateCancelRefundPercent", Number(e.target.value))} />
+          </Field>
+        </div>
+        <p className="mt-3 text-xs text-slate-500">
+          Applies when a customer cancels a paid booking. If you cancel, the customer always gets a full refund.
+        </p>
       </Card>
       <Card title="Working hours">
         <WorkingHoursEditor value={form.workingHours} onChange={(v) => set("workingHours", v)} />

@@ -1,13 +1,15 @@
 import mongoose, { type Types } from 'mongoose';
 import { env } from '../config/env';
 import { Booking, type IBooking } from '../models/Booking';
-import type { IBusiness } from '../models/Business';
+import { Business, type IBusiness } from '../models/Business';
+import { Payment } from '../models/Payment';
 import type { IService } from '../models/Service';
 import { Staff } from '../models/Staff';
 import { ApiError } from '../utils/ApiError';
 import type { CreateBookingInput, ListBookingsQuery } from '../validators/booking.validator';
 import { getActiveService, getAvailability, getBusinessBySlug } from './availability.service';
 import { onBookingCancelled, onBookingConfirmed, onBookingPending } from './bookingEvents';
+import { refundAmountFor, refundPayment } from './refund.service';
 import { acquireSlotLock, releaseSlotLock } from './slotLock.service';
 import { todayIn } from './slotEngine';
 import { DateTime } from 'luxon';
@@ -201,8 +203,24 @@ export async function cancelBooking(user: Requester, bookingId: string) {
 
   const booking = await releaseBooking(existing._id, 'cancelled', ['pending_payment', 'confirmed']);
   if (!booking) throw ApiError.conflict(`Booking is already ${existing.status}`);
+
+  if (existing.status === 'pending_payment') {
+    // Not paid yet. If a payment still arrives, markPaid sees a cancelled booking and refunds it.
+    await Payment.updateOne({ bookingId: booking._id, status: 'created' }, { status: 'failed', failureReason: 'Booking cancelled' });
+  } else if (booking.razorpayPaymentId) {
+    await refundCancelledBooking(booking, user.role === 'customer' ? 'customer' : 'business');
+  }
+
   await onBookingCancelled(booking);
-  return booking;
+  return Booking.findById(booking._id);
+}
+
+async function refundCancelledBooking(booking: IBooking, cancelledBy: 'customer' | 'business') {
+  const business = await Business.findById(booking.businessId).select('freeCancelHours lateCancelRefundPercent');
+  if (!business) return;
+  const amount = refundAmountFor({ priceInPaise: booking.priceInPaise, startAt: booking.startAt, cancelledBy, policy: business });
+  const reason = cancelledBy === 'customer' ? 'Cancelled by customer' : 'Cancelled by business';
+  await refundPayment({ bookingId: booking._id }, amount, reason);
 }
 
 export async function getPublicBookingStatus(slug: string, bookingId: string) {

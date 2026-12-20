@@ -33,6 +33,8 @@ export interface Business {
   slotIntervalMin: number;
   minNoticeMin: number;
   bookingWindowDays: number;
+  freeCancelHours: number;
+  lateCancelRefundPercent: number;
   workingHours: WorkingDay[];
 }
 
@@ -66,6 +68,7 @@ export interface Holiday {
 export const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export type BookingStatus = "pending_payment" | "confirmed" | "cancelled" | "failed" | "expired";
+export type RefundStatus = "pending" | "processed" | "failed";
 
 export interface Booking {
   _id: string;
@@ -77,6 +80,8 @@ export interface Booking {
   endAt: string;
   status: BookingStatus;
   priceInPaise: number;
+  paidAt?: string;
+  refund?: { status: RefundStatus; amountInPaise: number };
   createdAt: string;
 }
 

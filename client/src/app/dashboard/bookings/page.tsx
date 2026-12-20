@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { Alert, Card, Select, formatINR } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
-import { formatDateTime, STATUS_STYLES, statusLabel } from "@/lib/format";
+import { useAuth } from "@/lib/auth";
+import { formatDateTime, REFUND_LABELS, STATUS_STYLES, statusLabel } from "@/lib/format";
 import type { Booking, BookingStatus } from "@/lib/types";
 import { useApiData } from "@/lib/useApiData";
 import { useLiveBookings } from "@/lib/useLiveBookings";
@@ -12,18 +13,28 @@ export default function BookingsPage() {
   const [status, setStatus] = useState<BookingStatus | "">("confirmed");
   const { data, error, reload } = useApiData<{ bookings: Booking[] }>(`/bookings${status ? `?status=${status}` : ""}`);
   const [actionError, setActionError] = useState("");
+  const { user } = useAuth();
 
   useLiveBookings({ onNew: () => void reload(), onUpdated: () => void reload() });
 
-  async function cancel(b: Booking) {
-    if (!confirm(`Cancel ${b.customer.name}'s booking?`)) return;
+  async function run(action: () => Promise<unknown>) {
     setActionError("");
     try {
-      await api(`/bookings/${b._id}/cancel`, { method: "PATCH" });
+      await action();
       await reload();
     } catch (err) {
       setActionError(errorMessage(err));
     }
+  }
+
+  function cancel(b: Booking) {
+    const refundNote = b.paidAt ? ` ${b.customer.name} gets a full refund of ${formatINR(b.priceInPaise)}.` : "";
+    if (!confirm(`Cancel ${b.customer.name}'s booking?${refundNote}`)) return;
+    void run(() => api(`/bookings/${b._id}/cancel`, { method: "PATCH" }));
+  }
+
+  function retryRefund(b: Booking) {
+    void run(() => api(`/bookings/${b._id}/refund/retry`, { method: "POST" }));
   }
 
   const upcoming = (b: Booking) => new Date(b.startAt) > new Date();
@@ -58,10 +69,20 @@ export default function BookingsPage() {
                 <td>{b.serviceId?.name}</td>
                 <td>{b.staffId?.name}</td>
                 <td className="tabular-nums">{formatINR(b.priceInPaise)}</td>
-                <td><span className={`rounded-full px-2 py-0.5 text-xs capitalize ${STATUS_STYLES[b.status]}`}>{statusLabel(b.status)}</span></td>
-                <td className="text-right">
+                <td>
+                  <span className={`rounded-full px-2 py-0.5 text-xs capitalize ${STATUS_STYLES[b.status]}`}>{statusLabel(b.status)}</span>
+                  {b.refund && (
+                    <div className={`mt-1 w-fit rounded-full px-2 py-0.5 text-xs ${REFUND_LABELS[b.refund.status].style}`}>
+                      {REFUND_LABELS[b.refund.status].text} {formatINR(b.refund.amountInPaise)}
+                    </div>
+                  )}
+                </td>
+                <td className="text-right whitespace-nowrap">
                   {upcoming(b) && ["confirmed", "pending_payment"].includes(b.status) && (
-                    <button className="text-rose-600" onClick={() => void cancel(b)}>Cancel</button>
+                    <button className="text-rose-600" onClick={() => cancel(b)}>Cancel</button>
+                  )}
+                  {user?.role === "owner" && b.refund?.status === "failed" && (
+                    <button className="text-indigo-600" onClick={() => retryRefund(b)}>Retry refund</button>
                   )}
                 </td>
               </tr>

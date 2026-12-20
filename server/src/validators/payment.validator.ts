@@ -25,6 +25,15 @@ export const webhookSchema = z.object({
       })
       .optional(),
     order: z.object({ entity: z.object({ id: z.string() }) }).optional(),
+    refund: z
+      .object({
+        entity: z.object({
+          id: z.string(),
+          payment_id: z.string(),
+          amount: z.number().int(),
+        }),
+      })
+      .optional(),
   }),
 });
 

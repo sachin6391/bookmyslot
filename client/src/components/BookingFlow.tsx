@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Alert, Button, Field, Input, formatINR } from "./ui";
 import { api, errorMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatDateTime, formatTime } from "@/lib/format";
+import { cancellationPolicyText, formatDateTime, formatTime } from "@/lib/format";
 import { loadRazorpay, openCheckout, type RazorpaySuccess } from "@/lib/razorpay";
 import type { Business, Service, Staff } from "@/lib/types";
 import { useApiData } from "@/lib/useApiData";
@@ -291,6 +291,9 @@ export function BookingFlow({ slug }: { slug: string }) {
               </span>
               <strong>{service.priceInPaise ? formatINR(service.priceInPaise) : "Free"}</strong>
             </div>
+            {service.priceInPaise > 0 && (
+              <p className="text-xs text-slate-500">Cancellation policy: {cancellationPolicyText(business)}</p>
+            )}
             <Button disabled={busy}>
               {busy ? "Please wait…" : service.priceInPaise ? `Pay ${formatINR(service.priceInPaise)} & book` : "Confirm booking"}
             </Button>

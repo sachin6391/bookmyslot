@@ -15,9 +15,23 @@ export interface GatewayOrder {
   currency: string;
 }
 
-/** The only gateway call we need; an interface so tests can swap in a fake. */
+export interface RefundParams {
+  paymentId: string;
+  amount: number; // paise
+  receipt: string; // our own reference, shows up in the Razorpay dashboard
+  notes: Record<string, string>;
+}
+
+export interface GatewayRefund {
+  id: string;
+  amount: number;
+  status: 'pending' | 'processed' | 'failed';
+}
+
+/** The gateway calls we need; an interface so tests can swap in a fake. */
 export interface PaymentGateway {
   createOrder(params: CreateOrderParams): Promise<GatewayOrder>;
+  refundPayment(params: RefundParams): Promise<GatewayRefund>;
 }
 
 class RazorpayGateway implements PaymentGateway {
@@ -30,6 +44,11 @@ class RazorpayGateway implements PaymentGateway {
   async createOrder(params: CreateOrderParams): Promise<GatewayOrder> {
     const order = await this.client.orders.create(params);
     return { id: order.id, amount: Number(order.amount), currency: order.currency };
+  }
+
+  async refundPayment({ paymentId, amount, receipt, notes }: RefundParams): Promise<GatewayRefund> {
+    const refund = await this.client.payments.refund(paymentId, { amount, receipt, notes, speed: 'normal' });
+    return { id: refund.id, amount: Number(refund.amount), status: refund.status };
   }
 }
 

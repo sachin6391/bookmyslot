@@ -22,4 +22,7 @@ export const fakeGateway = {
   async createOrder(p: { amount: number; currency: string }) {
     return { id: `order_fake_${++fakeOrderSeq}`, amount: p.amount, currency: p.currency };
   },
+  async refundPayment(p: { amount: number }) {
+    return { id: `rfnd_fake_${++fakeOrderSeq}`, amount: p.amount, status: 'processed' as const };
+  },
 };

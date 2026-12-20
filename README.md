@@ -19,6 +19,7 @@ The owner watches new bookings arrive live on a dashboard with revenue and busie
 - **Slot engine** — turns working hours, staff, buffers, minimum notice, holidays and existing bookings into free times, timezone-aware.
 - **No double booking** — Redis lock + MongoDB transaction + unique partial index; a concurrency test fires 20 parallel requests at one slot.
 - **Payments** — Razorpay orders, checkout signature verification, signed and **idempotent** webhooks, slot released when payment fails or the popup is closed.
+- **Refunds** — cancellation policy per business (full refund until N hours before, then X%), automatic Razorpay refunds on cancel and for late payments, `refund.*` webhooks, owner can retry a failed refund. A refund is claimed atomically first, so it is never sent twice.
 - **Reminders** — BullMQ jobs: confirmation, 24 hours before, 1 hour before; auto-expiry of unpaid holds.
 - **Live dashboard** — Socket.io pushes new bookings to the owner's room only; charts for revenue, busiest hours and top services.
 - **Production-ready** — Zod validation everywhere, Docker, docker-compose, GitHub Actions CI, deploy guide.
@@ -127,7 +128,7 @@ A payment can be reported more than once: the Checkout callback **and** the webh
 - **Event de-duplication.** Each webhook's `x-razorpay-event-id` is stored with a unique index. An event already processed is acknowledged and skipped. `processedAt` is written only after success, so a crash half-way lets the retry run again.
 - **State-machine updates.** Confirming is `findOneAndUpdate({ razorpayOrderId, status: 'pending_payment' }, { status: 'confirmed' })`. Only the first caller matches; every replay is a no-op.
 - **Failure releases the slot.** `payment.failed`, or closing the popup, sets the booking to `failed`, unsets `holdsSlot` and deletes the Redis lock.
-- **Late success.** If a payment succeeds after the hold was released, the server re-takes the slot with the same transaction rules. If someone else already has it, the payment is marked `refund_required`.
+- **Late success.** If a payment succeeds after the hold was released, the server re-takes the slot with the same transaction rules. If someone else already has it, the payment is refunded in full automatically.
 - The amount always comes from the booking in the database, never from the client. Only `rzp_test_` keys are accepted.
 
 Tests: [server/src/tests/payment.test.ts](server/src/tests/payment.test.ts).
@@ -165,7 +166,7 @@ bookmyslot/
 | Auth | `POST /api/auth/register · login · refresh · logout`, `GET /api/auth/me` |
 | Business | `POST /api/business`, `GET/PATCH /api/business/me` |
 | Catalog | `/api/services`, `/api/staff`, `/api/holidays` (CRUD, tenant-scoped) |
-| Bookings | `GET /api/bookings`, `GET /api/bookings/me`, `PATCH /api/bookings/:id/cancel` |
+| Bookings | `GET /api/bookings`, `GET /api/bookings/me`, `PATCH /api/bookings/:id/cancel`, `POST /api/bookings/:id/refund/retry` |
 | Public | `GET /api/public/:slug`, `GET /api/public/:slug/slots`, `POST /api/public/:slug/bookings` |
 | Payments | `POST /api/payments/verify`, `POST /api/payments/webhook`, `POST /api/payments/:bookingId/fail` |
 | Dashboard | `GET /api/dashboard/stats?days=30` |
@@ -237,7 +238,6 @@ _Add your own screenshots to `docs/screenshots/`._
 
 ## What I would add next
 - Socket.io Redis adapter for multiple API instances
-- Automatic refunds through the Razorpay Refunds API for `refund_required` payments
 - Rescheduling, recurring appointments and Google Calendar sync
 - SMS or WhatsApp reminders
 - Playwright end-to-end tests for the booking flow

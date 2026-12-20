@@ -2,6 +2,8 @@ import { Schema, model, type Types } from 'mongoose';
 
 export const BOOKING_STATUSES = ['pending_payment', 'confirmed', 'cancelled', 'failed', 'expired'] as const;
 export type BookingStatus = (typeof BOOKING_STATUSES)[number];
+export const REFUND_STATUSES = ['pending', 'processed', 'failed'] as const;
+export type RefundStatus = (typeof REFUND_STATUSES)[number];
 
 export interface IBooking {
   _id: Types.ObjectId;
@@ -22,6 +24,8 @@ export interface IBooking {
   razorpayPaymentId?: string;
   paidAt?: Date;
   cancelledAt?: Date;
+  // Copy of the payment's refund state, so booking lists can show it without a join.
+  refund?: { status: RefundStatus; amountInPaise: number };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -49,6 +53,13 @@ const bookingSchema = new Schema<IBooking>(
     razorpayPaymentId: String,
     paidAt: Date,
     cancelledAt: Date,
+    refund: {
+      type: new Schema(
+        { status: { type: String, enum: REFUND_STATUSES, required: true }, amountInPaise: { type: Number, required: true } },
+        { _id: false },
+      ),
+      default: undefined,
+    },
   },
   { timestamps: true },
 );

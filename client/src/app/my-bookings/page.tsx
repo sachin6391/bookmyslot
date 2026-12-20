@@ -4,24 +4,35 @@ import Link from "next/link";
 import { RequireAuth } from "@/components/RequireAuth";
 import { SiteHeader } from "@/components/SiteHeader";
 import { Alert, Card, formatINR } from "@/components/ui";
-import { api } from "@/lib/api";
-import { formatDateTime, STATUS_STYLES, statusLabel } from "@/lib/format";
+import { useState } from "react";
+import { api, errorMessage } from "@/lib/api";
+import { formatDateTime, REFUND_LABELS, STATUS_STYLES, statusLabel } from "@/lib/format";
 import type { Booking } from "@/lib/types";
 import { useApiData } from "@/lib/useApiData";
 
 function MyBookings() {
   const { data, error, reload } = useApiData<{ bookings: Booking[] }>("/bookings/me");
+  const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(null);
 
-  async function cancel(id: string) {
-    if (!confirm("Cancel this booking?")) return;
-    await api(`/bookings/${id}/cancel`, { method: "PATCH" });
-    await reload();
+  async function cancel(b: Booking) {
+    const note = b.paidAt ? " Any refund follows the business's cancellation policy." : "";
+    if (!confirm(`Cancel this booking?${note}`)) return;
+    setMessage(null);
+    try {
+      const { booking } = await api<{ booking: Booking }>(`/bookings/${b._id}/cancel`, { method: "PATCH" });
+      const refund = booking.refund ? ` Refund of ${formatINR(booking.refund.amountInPaise)}: ${REFUND_LABELS[booking.refund.status].text.toLowerCase()}.` : "";
+      setMessage({ tone: "success", text: `Booking cancelled.${refund}` });
+      await reload();
+    } catch (err) {
+      setMessage({ tone: "error", text: errorMessage(err) });
+    }
   }
 
   return (
     <main className="mx-auto w-full max-w-3xl p-6">
       <h1 className="mb-6 text-2xl font-semibold">My bookings</h1>
       {error && <Alert>{error}</Alert>}
+      {message && <div className="mb-4"><Alert tone={message.tone}>{message.text}</Alert></div>}
       <div className="flex flex-col gap-3">
         {data?.bookings.map((b) => {
           const biz = typeof b.businessId === "object" ? b.businessId : null;
@@ -38,7 +49,12 @@ function MyBookings() {
                 </div>
                 <div className="flex flex-col items-end gap-2">
                   <span className={`rounded-full px-2 py-0.5 text-xs capitalize ${STATUS_STYLES[b.status]}`}>{statusLabel(b.status)}</span>
-                  {canCancel && <button className="text-sm text-rose-600" onClick={() => void cancel(b._id)}>Cancel</button>}
+                  {b.refund && (
+                    <span className={`rounded-full px-2 py-0.5 text-xs ${REFUND_LABELS[b.refund.status].style}`}>
+                      {REFUND_LABELS[b.refund.status].text} {formatINR(b.refund.amountInPaise)}
+                    </span>
+                  )}
+                  {canCancel && <button className="text-sm text-rose-600" onClick={() => void cancel(b)}>Cancel</button>}
                 </div>
               </div>
             </Card>

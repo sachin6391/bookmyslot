@@ -24,3 +24,16 @@ export const STATUS_STYLES: Record<string, string> = {
 };
 
 export const statusLabel = (s: string) => s.replace("_", " ");
+
+export const REFUND_LABELS: Record<string, { text: string; style: string }> = {
+  pending: { text: "Refund pending", style: "bg-amber-50 text-amber-700" },
+  processed: { text: "Refunded", style: "bg-sky-50 text-sky-700" },
+  failed: { text: "Refund failed", style: "bg-rose-50 text-rose-700" },
+};
+
+/** "Free cancellation up to 24h before, then 50% refund" */
+export function cancellationPolicyText(p: { freeCancelHours: number; lateCancelRefundPercent: number }) {
+  const late = p.lateCancelRefundPercent === 0 ? "no refund" : `${p.lateCancelRefundPercent}% refund`;
+  if (p.freeCancelHours === 0) return "Full refund if you cancel before the appointment.";
+  return `Full refund if you cancel at least ${p.freeCancelHours}h before, ${late} after that.`;
+}

@@ -17,8 +17,12 @@ export async function getBusinessPage(req: Request, res: Response) {
     Staff.find({ businessId: business._id, isActive: true }).select('name serviceIds'),
   ]);
   const { name, slug, category, description, phone, address, timezone, bookingWindowDays, workingHours } = business;
+  const { freeCancelHours, lateCancelRefundPercent } = business;
   res.json({
-    business: { name, slug, category, description, phone, address, timezone, bookingWindowDays, workingHours },
+    business: {
+      ...{ name, slug, category, description, phone, address, timezone, bookingWindowDays, workingHours },
+      ...{ freeCancelHours, lateCancelRefundPercent },
+    },
     services,
     staff,
   });

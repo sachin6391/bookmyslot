@@ -10,6 +10,7 @@ import { parse } from '../utils/validate';
 import { webhookSchema, type VerifyPaymentInput } from '../validators/payment.validator';
 import { reclaimSlot, releaseBooking } from './booking.service';
 import { onBookingConfirmed } from './bookingEvents';
+import { applyRefundWebhook, refundPayment } from './refund.service';
 import { releaseSlotLock } from './slotLock.service';
 
 export interface CheckoutOrder {
@@ -63,13 +64,15 @@ export async function markPaid(orderId: string, paymentId: string): Promise<IBoo
     if (!existing) throw ApiError.notFound('No booking for this order');
     if (existing.status === 'confirmed') return existing; // already processed
 
-    // Paid after the hold expired / failed: confirm only if the slot is still free.
+    // Paid after the hold expired / failed / was cancelled: confirm only if the slot is still free.
     booking = await reclaimSlot(existing._id);
     if (!booking) {
+      // The customer paid for a slot we can no longer give them: send the money back right away.
       await Payment.updateOne(
-        { razorpayOrderId: orderId },
-        { status: 'refund_required', razorpayPaymentId: paymentId, failureReason: 'Slot no longer available' },
+        { razorpayOrderId: orderId, status: { $in: ['created', 'failed'] } },
+        { status: 'paid', razorpayPaymentId: paymentId },
       );
+      await refundPayment({ razorpayOrderId: orderId }, existing.priceInPaise, 'Slot no longer available');
       return null;
     }
     await Booking.updateOne({ _id: booking._id }, { razorpayPaymentId: paymentId, paidAt: new Date() });
@@ -115,6 +118,13 @@ export function verifyWebhookSignature(rawBody: Buffer | undefined, signature: s
 
 async function processEvent(body: unknown): Promise<void> {
   const { event, payload } = parse(webhookSchema, body);
+
+  const refund = payload.refund?.entity;
+  if (refund && (event === 'refund.processed' || event === 'refund.failed')) {
+    await applyRefundWebhook(refund.payment_id, refund.id, event === 'refund.processed');
+    return;
+  }
+
   const payment = payload.payment?.entity;
   if (!payment) return;
 

@@ -272,3 +272,43 @@ Render, Atlas and Upstash."
    Unit tests for the pure slot engine; integration tests with Supertest on a real in-memory MongoDB replica set for auth, tenant isolation, concurrency, payments, webhooks, sockets and analytics; CI on every push.
 5. **What did you learn?**
    Correctness under concurrency needs layered guarantees and a test that proves them; and external callbacks like webhooks must always be treated as duplicated and out of order.
+
+---
+
+## Phase 9 — Refunds and cancellation policy
+
+### How I explain it
+"Before this phase, cancelling a paid booking freed the slot but kept the customer's money, and a payment that
+arrived for a slot someone else had taken was only *marked* `refund_required`. Now both go back through the
+Razorpay Refunds API.
+
+**How much** is a pure function, `refundAmountFor`: if the business cancels, it's always a full refund. If the
+customer cancels at least `freeCancelHours` before the start, it's a full refund; later, it's
+`lateCancelRefundPercent`, rounded down to whole paise because money is stored as integers.
+
+**Never twice** is the important part. Before calling Razorpay I *claim* the refund with a conditional update:
+`findOneAndUpdate({ bookingId, status: { $in: ['paid', 'refund_failed'] } }, { status: 'refund_pending' })`.
+Only one request can win that update, so a double click, three parallel cancel requests (there's a test for
+this), an owner's retry and a webhook can't send two refunds. Cancelling the booking itself is also a conditional
+update, so the losing requests get a 409.
+
+**Async result.** Razorpay answers `processed`, `pending` or `failed`. `pending` is finished later by the
+`refund.processed` / `refund.failed` webhook, which only changes a payment that is still `refund_pending`, so
+duplicate or out-of-order events do nothing. If the API call itself throws, the payment goes to `refund_failed`
+and the owner sees a *Retry refund* button.
+
+The booking keeps a small copy of the refund state (`refund: { status, amountInPaise }`) so booking lists can
+show it without a join; the Payment document stays the source of truth."
+
+### Questions
+1. **How do you make sure a refund is never sent twice?**
+   A compare-and-set on the payment status before the gateway call. Only the request that moves it from `paid` to `refund_pending` calls Razorpay; everyone else sees no match and stops.
+2. **What if the server crashes after Razorpay refunded but before you saved it?**
+   The payment stays `refund_pending`, and the `refund.processed` webhook (matched on the payment id) completes it. If the call timed out instead, the payment is `refund_failed`, but a later `refund.processed` webhook still moves it to `refunded`, so the owner is never offered a retry for money already returned. For a full refund, a duplicate call would also be rejected by Razorpay because the amount would exceed what was captured.
+3. **Why compute the refund on the server?**
+   Same reason as the price: the client could send any amount. The server uses the stored price, the stored policy and the server clock.
+4. **Why does the business cancelling always give a full refund?**
+   The customer did nothing wrong. Policy penalties only apply to the customer's own late cancellations.
+5. **What happens to a payment for a booking that was cancelled before it was paid?**
+   `markPaid` tries to re-take the slot only for expired/failed bookings. A cancelled booking is never revived, so the payment is refunded in full.
+

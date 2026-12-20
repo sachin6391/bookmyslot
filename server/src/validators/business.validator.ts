@@ -30,6 +30,8 @@ const businessFields = {
   slotIntervalMin: z.number().int().min(5).max(120),
   minNoticeMin: z.number().int().min(0).max(7 * 24 * 60),
   bookingWindowDays: z.number().int().min(1).max(365),
+  freeCancelHours: z.number().int().min(0).max(7 * 24),
+  lateCancelRefundPercent: z.number().int().min(0).max(100),
   workingHours,
 };
 
@@ -44,6 +46,8 @@ export const createBusinessSchema = z.object({
   slotIntervalMin: businessFields.slotIntervalMin.optional(),
   minNoticeMin: businessFields.minNoticeMin.optional(),
   bookingWindowDays: businessFields.bookingWindowDays.optional(),
+  freeCancelHours: businessFields.freeCancelHours.optional(),
+  lateCancelRefundPercent: businessFields.lateCancelRefundPercent.optional(),
   workingHours: workingHours.optional(),
 });
 
