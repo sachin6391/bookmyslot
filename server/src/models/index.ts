@@ -5,3 +5,4 @@ export * from './Business';
 export * from './Service';
 export * from './Staff';
 export * from './Holiday';
+export * from './Booking';

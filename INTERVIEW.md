@@ -65,3 +65,44 @@ Holidays can close the whole business or one staff member for a date. Services a
    Past bookings and revenue reports reference them. Hard delete would break history.
 5. **What are other multi-tenancy designs?**
    Database-per-tenant or schema-per-tenant give stronger isolation but cost more to run. Shared collections with a tenant key are the usual choice for a SaaS with many small tenants.
+
+---
+
+## Phase 3 — Slot engine + booking (the most important part)
+
+### How I explain it
+"The slot engine is a pure function. It takes the date, the business timezone, that day's working hours,
+service duration and buffer, the slot interval, the minimum notice, and the list of busy intervals. It walks the
+working day step by step and keeps a start time only if the service ends before closing time and the
+appointment plus its buffer does not overlap any existing booking. Because it has no database access,
+I unit-test it easily. All times are stored in UTC; I use Luxon to convert the business's local working hours
+to UTC, so it works across timezones and daylight saving.
+
+The availability service loads the data for the engine: business-wide holidays close the day, staff leave
+removes that staff member, staff can have their own hours, and only bookings that still hold a slot count as busy.
+
+To stop double booking I use three layers:
+1. **Redis lock** — `SET key token NX PX 600000`. Only one request gets the lock for that staff and start time.
+   It also holds the slot for 10 minutes while the customer pays. I release it with a small Lua script that deletes
+   the key only if the token is mine, so I never delete someone else's lock.
+2. **MongoDB transaction** — inside the transaction I first increment `bookingVersion` on the staff document,
+   then check for overlapping bookings, then insert. Two transactions for the same staff now write the same
+   document, so MongoDB aborts one with a write conflict. On retry it sees the winner's booking and returns 409.
+   This also catches overlapping slots that start at different times, like 10:00–11:00 and 10:30–11:30.
+3. **Unique partial index** on `(staffId, startAt)` where `holdsSlot: true`. Cancelled or expired bookings unset
+   `holdsSlot`, so they no longer block the slot.
+
+My test fires 2 requests — and also 20 — at the same slot at the same time, and proves exactly one gets 201
+and the rest get 409. Another test skips Redis completely and shows the transaction alone is still safe."
+
+### Questions
+1. **Why do you need Redis if MongoDB already prevents double booking?**
+   Redis rejects losers in about a millisecond, before any database work, and it holds the slot for 10 minutes during payment. MongoDB is the source of truth if Redis fails or the lock expires.
+2. **What happens if the server crashes while holding a Redis lock?**
+   The lock has a TTL, so it expires on its own after 10 minutes. The pending booking has `holdExpiresAt`, and an expiry step frees it too.
+3. **Why not just use the unique index?**
+   It only stops the same start time. Overlapping bookings with different start times need the transaction plus the write-conflict trick on the staff document.
+4. **Why is the slot engine a pure function?**
+   It has no side effects, so unit tests are fast and cover edge cases like buffers, closed days and minimum notice without a database.
+5. **How do you handle timezones?**
+   I store UTC in the database. Working hours are local `HH:mm` strings that Luxon converts using the business's IANA timezone, so daylight saving is handled correctly.

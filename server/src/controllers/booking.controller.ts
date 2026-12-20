@@ -1,0 +1,19 @@
+import type { Request, Response } from 'express';
+import * as bookingService from '../services/booking.service';
+import { parse } from '../utils/validate';
+import { listBookingsQuerySchema } from '../validators/booking.validator';
+import { idParam } from '../validators/common';
+
+export async function list(req: Request, res: Response) {
+  const q = parse(listBookingsQuerySchema, req.query);
+  res.json({ bookings: await bookingService.listBookings(req.user!, q) });
+}
+
+export async function mine(req: Request, res: Response) {
+  res.json({ bookings: await bookingService.myBookings(req.user!.id) });
+}
+
+export async function cancel(req: Request, res: Response) {
+  const { id } = parse(idParam, req.params);
+  res.json({ booking: await bookingService.cancelBooking(req.user!, id) });
+}
