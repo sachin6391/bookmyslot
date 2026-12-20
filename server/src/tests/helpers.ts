@@ -15,3 +15,11 @@ export async function registerOwnerWithBusiness(app: Express, suffix = '1') {
 }
 
 export const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+let fakeOrderSeq = 0;
+/** Fake Razorpay: tests must never call the real API. */
+export const fakeGateway = {
+  async createOrder(p: { amount: number; currency: string }) {
+    return { id: `order_fake_${++fakeOrderSeq}`, amount: p.amount, currency: p.currency };
+  },
+};

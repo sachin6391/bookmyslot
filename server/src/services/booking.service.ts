@@ -212,3 +212,39 @@ export async function getPublicBookingStatus(slug: string, bookingId: string) {
   if (!booking) throw ApiError.notFound('Booking not found');
   return booking;
 }
+
+/**
+ * A payment succeeded after the booking had already expired or failed
+ * (e.g. customer retried in the Razorpay popup). Take the slot back only if it is still free,
+ * using the same transaction rules as reserveSlot.
+ */
+export async function reclaimSlot(bookingId: Types.ObjectId): Promise<IBooking | null> {
+  const session = await mongoose.startSession();
+  try {
+    let result: IBooking | null = null;
+    await session.withTransaction(async () => {
+      const booking = await Booking.findById(bookingId).session(session);
+      if (!booking || !['expired', 'failed'].includes(booking.status)) return;
+
+      await Staff.updateOne({ _id: booking.staffId }, { $inc: { bookingVersion: 1 } }, { session });
+      const clash = await Booking.exists({
+        _id: { $ne: booking._id },
+        staffId: booking.staffId,
+        holdsSlot: true,
+        startAt: { $lt: booking.blockedUntil },
+        blockedUntil: { $gt: booking.startAt },
+      }).session(session);
+      if (clash) return;
+
+      booking.status = 'confirmed';
+      booking.holdsSlot = true;
+      result = await booking.save({ session });
+    });
+    return result;
+  } catch (err) {
+    if (isDuplicateKey(err)) return null;
+    throw err;
+  } finally {
+    await session.endSession();
+  }
+}

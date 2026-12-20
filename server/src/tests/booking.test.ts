@@ -2,6 +2,7 @@ import { DateTime } from 'luxon';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app';
+import { setPaymentGateway } from '../config/razorpay';
 import { getRedis } from '../config/redis';
 import '../models';
 import { Booking } from '../models/Booking';
@@ -9,12 +10,18 @@ import { Business } from '../models/Business';
 import { Service } from '../models/Service';
 import { reserveSlot } from '../services/booking.service';
 import { clearTestDb, startTestDb, stopTestDb } from './db';
-import { auth, registerOwnerWithBusiness } from './helpers';
+import { auth, fakeGateway, registerOwnerWithBusiness } from './helpers';
 
 const app = createApp();
 
-beforeAll(startTestDb);
-afterAll(stopTestDb);
+beforeAll(async () => {
+  setPaymentGateway(fakeGateway);
+  await startTestDb();
+});
+afterAll(async () => {
+  setPaymentGateway(undefined);
+  await stopTestDb();
+});
 beforeEach(async () => {
   await clearTestDb();
   await getRedis().flushall();

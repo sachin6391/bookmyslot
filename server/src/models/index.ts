@@ -6,3 +6,5 @@ export * from './Service';
 export * from './Staff';
 export * from './Holiday';
 export * from './Booking';
+export * from './Payment';
+export * from './WebhookEvent';

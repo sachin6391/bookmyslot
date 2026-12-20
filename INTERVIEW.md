@@ -106,3 +106,41 @@ and the rest get 409. Another test skips Redis completely and shows the transact
    It has no side effects, so unit tests are fast and cover edge cases like buffers, closed days and minimum notice without a database.
 5. **How do you handle timezones?**
    I store UTC in the database. Working hours are local `HH:mm` strings that Luxon converts using the business's IANA timezone, so daylight saving is handled correctly.
+
+---
+
+## Phase 4 — Payment (Razorpay)
+
+### How I explain it
+"When a customer books a paid service, the slot is held (Redis lock plus a `pending_payment` booking) and the
+server creates a Razorpay order for the exact price stored on the booking. The amount never comes from the
+client, so nobody can change the price in the browser. The client opens Razorpay Checkout with that order id.
+
+There are two ways I learn that a payment succeeded:
+1. **Checkout callback** — the browser sends `order_id`, `payment_id` and `signature`. I recompute
+   `HMAC_SHA256(order_id|payment_id, key_secret)` and compare it in constant time.
+2. **Webhook** — Razorpay calls my server. I verify `x-razorpay-signature`, an HMAC of the *raw* request body
+   with the webhook secret. That's why I keep the raw bytes in the JSON body parser: re-serialising the JSON would
+   change the bytes and break the signature.
+
+Both paths can arrive, in any order and more than once, so the handling is idempotent at two levels:
+- every webhook event id is stored with a unique index; an event already processed is skipped;
+- the state change is a conditional update: `findOneAndUpdate({ orderId, status: 'pending_payment' }, { status: 'confirmed' })`.
+  Only the first call matches; later calls change nothing.
+
+If the payment fails or the customer closes the popup, I mark the booking `failed`, unset `holdsSlot` and
+delete the Redis lock, so the slot is free again immediately. If a payment succeeds *after* that — Razorpay lets
+customers retry — I try to take the slot back with the same transaction rules. If someone else already booked it,
+the payment is marked `refund_required`. I only allow test-mode keys (`rzp_test_`)."
+
+### Questions
+1. **What does idempotent mean, and why do webhooks need it?**
+   Doing it twice gives the same result as doing it once. Razorpay retries webhooks, and both the callback and the webhook can confirm the same payment.
+2. **Why verify the signature on the raw body?**
+   The HMAC is over exact bytes. Parsing and re-stringifying JSON can change spacing or key order, so verification would fail or could be bypassed.
+3. **Why use `timingSafeEqual` for signatures?**
+   A normal string compare stops at the first different character, and that timing difference can leak the signature byte by byte.
+4. **What if the webhook handler crashes half-way?**
+   I set `processedAt` only after success. A retry of that event runs again, which is safe because each step is a conditional update.
+5. **Why not trust the client's "payment success" message?**
+   Anyone can call the API. Only a valid HMAC signature, made with a secret the client never sees, proves Razorpay approved the payment.
