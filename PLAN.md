@@ -78,7 +78,7 @@ All tenant collections carry `businessId` and are indexed on it.
 | workingHours | `[{ day: 0-6, isOpen, start: "HH:mm", end: "HH:mm" }]` | business default |
 
 ### Service
-`businessId, name, description, priceInPaise (int), durationMin, bufferMin, isActive, staffIds[]`
+`businessId, name, description, priceInPaise (int), durationMin, bufferMin, isActive` — which staff perform it lives only on `Staff.serviceIds` (one source of truth)
 
 ### Staff
 `businessId, userId?, name, email, phone, serviceIds[], workingHours? (overrides business), isActive, bookingVersion (int — bumped inside booking transactions)`
@@ -93,6 +93,7 @@ All tenant collections carry `businessId` and are indexed on it.
 | customerId | ObjectId? | if logged in |
 | customer | `{ name, email, phone }` | snapshot |
 | startAt, endAt | Date (UTC) | |
+| blockedUntil | Date (UTC) | endAt + service buffer; overlap checks use this |
 | status | `pending_payment` \| `confirmed` \| `cancelled` \| `failed` \| `expired` | |
 | holdsSlot | boolean? | `true` while pending/confirmed, unset otherwise |
 | priceInPaise | number | snapshot |

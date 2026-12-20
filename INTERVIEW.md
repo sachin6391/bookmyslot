@@ -241,3 +241,34 @@ Redis on Upstash. All secrets live in each platform's environment variables, nev
    `.env` is in `.gitignore`, only `.env.example` with empty values is committed, and the server validates required variables at startup.
 5. **What breaks on the free tiers, and how would you fix it?**
    Render free sleeps, so delayed reminder jobs run late. I'd use a paid instance or a separate background worker, and keep an eye on the Upstash command quota because BullMQ polls Redis.
+
+---
+
+## Phase 8 — The 60-second project pitch
+
+"BookMySlot is a multi-tenant appointment booking SaaS, like Calendly, for salons, gyms and consultants.
+It's a TypeScript monorepo: Next.js on the front end, Express with an MVC structure and MongoDB on the back end.
+Owners set up services, staff, hours and holidays; customers book on a public link and pay with Razorpay.
+
+The hardest problem was **double booking**. I solved it in three layers: a Redis lock with a 10-minute TTL
+for fast rejection and to hold the slot during payment, a MongoDB transaction that bumps a version on the staff
+document to force write conflicts, and a unique partial index as the last guard. I have a test that sends 20
+parallel requests for one slot and proves exactly one succeeds.
+
+The second was **payment reliability**. Webhooks are signature-verified on the raw body and processed
+idempotently, using event-id de-duplication plus conditional state transitions, and a failed payment releases
+the slot immediately. BullMQ sends reminders 24 hours and 1 hour before the appointment, and Socket.io pushes new
+bookings live to the owner's dashboard. It runs in Docker with CI on GitHub Actions and is deployed on Vercel,
+Render, Atlas and Upstash."
+
+### Questions
+1. **What would you change to handle 100x traffic?**
+   Run several API instances behind a load balancer with the Socket.io Redis adapter, split out the worker, add read-heavy caching of availability with short TTLs, and index-check the slow queries.
+2. **What was the hardest bug or decision?**
+   Realising a unique index cannot stop *overlapping* bookings with different start times. That's why I added the version bump inside the transaction.
+3. **Why MongoDB and not PostgreSQL?**
+   The data is document-shaped (working hours, customer snapshot) and Mongo transactions cover the booking case. In Postgres I would use an exclusion constraint on a time range instead.
+4. **How did you test it?**
+   Unit tests for the pure slot engine; integration tests with Supertest on a real in-memory MongoDB replica set for auth, tenant isolation, concurrency, payments, webhooks, sockets and analytics; CI on every push.
+5. **What did you learn?**
+   Correctness under concurrency needs layered guarantees and a test that proves them; and external callbacks like webhooks must always be treated as duplicated and out of order.
