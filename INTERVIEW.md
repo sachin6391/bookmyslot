@@ -176,3 +176,37 @@ These side effects are wrapped so that a Redis or socket failure is logged but n
    Add the Socket.io Redis adapter so an emit on one server reaches clients connected to another. Also use sticky sessions or websocket-only transport.
 5. **Why can the worker run in the same process as the API?**
    It's simpler and fits one free instance. Under load I'd run it as a separate process with `RUN_WORKER=false` on the API, using the `worker.ts` entry point.
+
+---
+
+## Phase 6 — Owner dashboard + public booking page
+
+### How I explain it
+"The dashboard stats come from one MongoDB aggregation with `$facet`, so one query returns four results:
+revenue per day, busiest hours, top services and totals. Dates are grouped with `$dateToString` and `$hour`
+using the business timezone; otherwise a 9:30 AM booking in India would be counted at 4 AM UTC. Days with no
+bookings are filled with zeros in code, so the chart's time axis has no gaps. Only confirmed bookings count.
+
+On the client I use Recharts: an area chart for revenue over time and bar charts for busiest hours and top
+services. Each chart has a tooltip on hover and a 'Show table' toggle with the exact numbers, which also helps
+screen-reader users. The latest-bookings list updates live over Socket.io and shows a small toast.
+
+The public page `/b/[businessSlug]` is a step-by-step flow: service, staff (or 'any available'), date, time,
+then details. After `POST /bookings`, a free service is confirmed at once. For a paid one, I load Razorpay
+Checkout with the order id from the server. On success I send the signature to `/payments/verify`; if the
+customer closes the popup I call `/payments/:id/fail` so the slot is released immediately instead of waiting 10 minutes.
+
+With Next.js Cache Components, the page shell is prerendered and the `params` are read inside a `<Suspense>`
+boundary. All API calls go through a Next.js rewrite, so the refresh cookie stays same-origin."
+
+### Questions
+1. **Why one aggregation with `$facet` instead of four queries?**
+   It's one round trip and one scan of the matching bookings. Each facet is a sub-pipeline over the same matched documents.
+2. **Why apply the timezone in the aggregation?**
+   MongoDB stores UTC. Without the business timezone, days and hours shift, and the busiest-hours chart would be wrong for an Indian salon.
+3. **What happens if two customers pick the same time on the public page?**
+   Both see it as free, but only one `POST` wins (Redis lock plus transaction). The other gets a 409, a clear message, and a refreshed list of times.
+4. **How does the client keep the user logged in?**
+   The access token lives in memory. On page load and on any 401, the client calls `/auth/refresh` with the httpOnly cookie. Parallel 401s share a single refresh request.
+5. **Why release the slot when the Razorpay popup is closed?**
+   Otherwise the slot stays blocked for the full 10-minute hold, and other customers lose it for nothing.

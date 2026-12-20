@@ -64,3 +64,27 @@ export interface Holiday {
 }
 
 export const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+export type BookingStatus = "pending_payment" | "confirmed" | "cancelled" | "failed" | "expired";
+
+export interface Booking {
+  _id: string;
+  businessId: string | { _id: string; name: string; slug: string; timezone: string };
+  serviceId: { _id: string; name: string; durationMin: number } | null;
+  staffId: { _id: string; name: string } | null;
+  customer: { name: string; email: string; phone?: string };
+  startAt: string;
+  endAt: string;
+  status: BookingStatus;
+  priceInPaise: number;
+  createdAt: string;
+}
+
+export interface DashboardStats {
+  timezone: string;
+  days: number;
+  totals: { revenue: number; bookings: number; upcoming: number; averageTicket: number };
+  revenueByDay: { date: string; revenue: number; bookings: number }[];
+  busiestHours: { hour: number; bookings: number }[];
+  topServices: { serviceId: string; name: string; bookings: number; revenue: number }[];
+}

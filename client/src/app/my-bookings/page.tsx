@@ -1,17 +1,60 @@
 "use client";
 
-import { useAuth } from "@/lib/auth";
+import Link from "next/link";
 import { RequireAuth } from "@/components/RequireAuth";
 import { SiteHeader } from "@/components/SiteHeader";
+import { Alert, Card, formatINR } from "@/components/ui";
+import { api } from "@/lib/api";
+import { formatDateTime, STATUS_STYLES, statusLabel } from "@/lib/format";
+import type { Booking } from "@/lib/types";
+import { useApiData } from "@/lib/useApiData";
+
+function MyBookings() {
+  const { data, error, reload } = useApiData<{ bookings: Booking[] }>("/bookings/me");
+
+  async function cancel(id: string) {
+    if (!confirm("Cancel this booking?")) return;
+    await api(`/bookings/${id}/cancel`, { method: "PATCH" });
+    await reload();
+  }
+
+  return (
+    <main className="mx-auto w-full max-w-3xl p-6">
+      <h1 className="mb-6 text-2xl font-semibold">My bookings</h1>
+      {error && <Alert>{error}</Alert>}
+      <div className="flex flex-col gap-3">
+        {data?.bookings.map((b) => {
+          const biz = typeof b.businessId === "object" ? b.businessId : null;
+          const canCancel = b.status === "confirmed" && new Date(b.startAt) > new Date();
+          return (
+            <Card key={b._id}>
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <div className="font-semibold">{b.serviceId?.name}</div>
+                  <div className="text-sm text-slate-600">
+                    {biz && <Link href={`/b/${biz.slug}`} className="text-indigo-600">{biz.name}</Link>} · with {b.staffId?.name}
+                  </div>
+                  <div className="text-sm text-slate-600">{formatDateTime(b.startAt, biz?.timezone)} · {formatINR(b.priceInPaise)}</div>
+                </div>
+                <div className="flex flex-col items-end gap-2">
+                  <span className={`rounded-full px-2 py-0.5 text-xs capitalize ${STATUS_STYLES[b.status]}`}>{statusLabel(b.status)}</span>
+                  {canCancel && <button className="text-sm text-rose-600" onClick={() => void cancel(b._id)}>Cancel</button>}
+                </div>
+              </div>
+            </Card>
+          );
+        })}
+        {data?.bookings.length === 0 && <p className="text-slate-500">You have no bookings yet.</p>}
+      </div>
+    </main>
+  );
+}
 
 export default function MyBookingsPage() {
-  const { user } = useAuth();
   return (
     <RequireAuth roles={["customer"]}>
       <SiteHeader />
-      <main className="mx-auto w-full max-w-4xl p-6">
-        <h1 className="text-2xl font-semibold">Hi {user?.name}</h1>
-      </main>
+      <MyBookings />
     </RequireAuth>
   );
 }
