@@ -81,6 +81,7 @@ export interface Booking {
   status: BookingStatus;
   priceInPaise: number;
   paidAt?: string;
+  rescheduleCount?: number;
   refund?: { status: RefundStatus; amountInPaise: number };
   createdAt: string;
 }

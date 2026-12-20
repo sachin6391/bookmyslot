@@ -6,7 +6,7 @@ import type { EmailKind } from './emails';
 export const BOOKING_QUEUE = 'booking-jobs';
 
 export type BookingJob =
-  | { name: 'email'; data: { bookingId: string; kind: EmailKind } }
+  | { name: 'email'; data: { bookingId: string; kind: EmailKind; startAt: string } }
   | { name: 'expire-hold'; data: { bookingId: string } };
 
 const HOUR = 60 * 60 * 1000;
@@ -28,26 +28,34 @@ export function getBookingQueue(): Queue | null {
 }
 
 // Deterministic job ids: scheduling twice never creates duplicates, and we can remove jobs on cancel.
-const reminderJobId = (bookingId: string, kind: EmailKind) => `${kind}-${bookingId}`;
+// The start time is part of the id, so a rescheduled booking gets fresh reminders for its new time.
+const emailJobId = (bookingId: string, kind: EmailKind, startAt: Date) => `${kind}-${bookingId}-${startAt.getTime()}`;
 
 /** Which reminders still make sense: a booking made 3 hours ahead gets only the 1h reminder. */
 export function reminderDelays(startAt: Date, now = Date.now()) {
   return REMINDERS.map((r) => ({ kind: r.kind, delay: startAt.getTime() - r.before - now })).filter((r) => r.delay > 0);
 }
 
-export async function scheduleBookingEmails(bookingId: string, startAt: Date): Promise<void> {
+/** First email ('confirmation' or 'rescheduled') right away, then the reminders that still make sense. */
+export async function scheduleBookingEmails(
+  bookingId: string,
+  startAt: Date,
+  first: 'confirmation' | 'rescheduled' = 'confirmation',
+): Promise<void> {
   const q = getBookingQueue();
   if (!q) return;
-  await q.add('email', { bookingId, kind: 'confirmation' }, { jobId: reminderJobId(bookingId, 'confirmation') });
+  const data = (kind: EmailKind) => ({ bookingId, kind, startAt: startAt.toISOString() });
+  await q.add('email', data(first), { jobId: emailJobId(bookingId, first, startAt) });
   for (const { kind, delay } of reminderDelays(startAt)) {
-    await q.add('email', { bookingId, kind }, { delay, jobId: reminderJobId(bookingId, kind) });
+    await q.add('email', data(kind), { delay, jobId: emailJobId(bookingId, kind, startAt) });
   }
 }
 
-export async function cancelBookingEmails(bookingId: string): Promise<void> {
+/** Removes the reminders scheduled for this start time (the email job also re-checks before sending). */
+export async function cancelBookingEmails(bookingId: string, startAt: Date): Promise<void> {
   const q = getBookingQueue();
   if (!q) return;
-  await Promise.all(REMINDERS.map((r) => q.remove(reminderJobId(bookingId, r.kind))));
+  await Promise.all(REMINDERS.map((r) => q.remove(emailJobId(bookingId, r.kind, startAt))));
 }
 
 /** Backup for the Redis TTL: frees the DB hold if the customer never pays. */

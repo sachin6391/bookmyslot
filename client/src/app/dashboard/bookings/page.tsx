@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { RescheduleDialog } from "@/components/RescheduleDialog";
 import { Alert, Card, Select, formatINR } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDateTime, REFUND_LABELS, STATUS_STYLES, statusLabel } from "@/lib/format";
-import type { Booking, BookingStatus } from "@/lib/types";
+import type { Booking, BookingStatus, Business } from "@/lib/types";
 import { useApiData } from "@/lib/useApiData";
 import { useLiveBookings } from "@/lib/useLiveBookings";
 
@@ -14,6 +15,8 @@ export default function BookingsPage() {
   const { data, error, reload } = useApiData<{ bookings: Booking[] }>(`/bookings${status ? `?status=${status}` : ""}`);
   const [actionError, setActionError] = useState("");
   const { user } = useAuth();
+  const { data: biz } = useApiData<{ business: Business }>("/business/me");
+  const [moving, setMoving] = useState<Booking | null>(null);
 
   useLiveBookings({ onNew: () => void reload(), onUpdated: () => void reload() });
 
@@ -78,6 +81,9 @@ export default function BookingsPage() {
                   )}
                 </td>
                 <td className="text-right whitespace-nowrap">
+                  {upcoming(b) && b.status === "confirmed" && (
+                    <button className="mr-3 text-indigo-600" onClick={() => setMoving(b)}>Reschedule</button>
+                  )}
                   {upcoming(b) && ["confirmed", "pending_payment"].includes(b.status) && (
                     <button className="text-rose-600" onClick={() => cancel(b)}>Cancel</button>
                   )}
@@ -91,6 +97,17 @@ export default function BookingsPage() {
           </tbody>
         </table>
       </Card>
+      {moving && (
+        <RescheduleDialog
+          booking={moving}
+          timeZone={biz?.business.timezone}
+          onClose={() => setMoving(null)}
+          onDone={() => {
+            setMoving(null);
+            void reload();
+          }}
+        />
+      )}
     </div>
   );
 }

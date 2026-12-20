@@ -142,6 +142,8 @@ Indexes: **unique `(staffId, startAt)` partial on `holdsSlot: true`** (last line
 | GET | /bookings?from&to&status&staffId |
 | PATCH | /bookings/:id/cancel — paid booking: refund per cancellation policy |
 | POST | /bookings/:id/refund/retry — owner retries a refund that failed at the gateway |
+| GET | /bookings/:id/reschedule-slots?date&staffId? — free times for moving this booking (its own slot counts as free) |
+| PATCH | /bookings/:id/reschedule `{ startAt, staffId? }` — customer (own, inside the free-cancellation window) or owner/staff |
 | GET | /bookings/me (customer) |
 
 ### Public (no login)

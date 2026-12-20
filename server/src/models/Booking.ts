@@ -24,6 +24,8 @@ export interface IBooking {
   razorpayPaymentId?: string;
   paidAt?: Date;
   cancelledAt?: Date;
+  rescheduledAt?: Date;
+  rescheduleCount?: number;
   // Copy of the payment's refund state, so booking lists can show it without a join.
   refund?: { status: RefundStatus; amountInPaise: number };
   createdAt: Date;
@@ -53,6 +55,8 @@ const bookingSchema = new Schema<IBooking>(
     razorpayPaymentId: String,
     paidAt: Date,
     cancelledAt: Date,
+    rescheduledAt: Date,
+    rescheduleCount: { type: Number, default: 0 },
     refund: {
       type: new Schema(
         { status: { type: String, enum: REFUND_STATUSES, required: true }, amountInPaise: { type: Number, required: true } },

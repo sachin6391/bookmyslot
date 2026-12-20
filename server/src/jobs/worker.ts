@@ -6,8 +6,8 @@ import { BOOKING_QUEUE } from './queue';
 
 async function processJob(job: Job): Promise<string> {
   if (job.name === 'email') {
-    const { bookingId, kind } = job.data as { bookingId: string; kind: EmailKind };
-    return (await sendBookingEmail(bookingId, kind)) ? 'sent' : 'skipped';
+    const { bookingId, kind, startAt } = job.data as { bookingId: string; kind: EmailKind; startAt?: string };
+    return (await sendBookingEmail(bookingId, kind, startAt)) ? 'sent' : 'skipped';
   }
   if (job.name === 'expire-hold') {
     const released = await releaseBooking(job.data.bookingId as string, 'expired', ['pending_payment']);

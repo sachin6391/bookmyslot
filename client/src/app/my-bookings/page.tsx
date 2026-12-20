@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { RequireAuth } from "@/components/RequireAuth";
+import { RescheduleDialog } from "@/components/RescheduleDialog";
 import { SiteHeader } from "@/components/SiteHeader";
 import { Alert, Card, formatINR } from "@/components/ui";
 import { useState } from "react";
@@ -13,6 +14,7 @@ import { useApiData } from "@/lib/useApiData";
 function MyBookings() {
   const { data, error, reload } = useApiData<{ bookings: Booking[] }>("/bookings/me");
   const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(null);
+  const [moving, setMoving] = useState<Booking | null>(null);
 
   async function cancel(b: Booking) {
     const note = b.paidAt ? " Any refund follows the business's cancellation policy." : "";
@@ -36,7 +38,7 @@ function MyBookings() {
       <div className="flex flex-col gap-3">
         {data?.bookings.map((b) => {
           const biz = typeof b.businessId === "object" ? b.businessId : null;
-          const canCancel = b.status === "confirmed" && new Date(b.startAt) > new Date();
+          const canChange = b.status === "confirmed" && new Date(b.startAt) > new Date();
           return (
             <Card key={b._id}>
               <div className="flex items-start justify-between gap-4">
@@ -54,7 +56,12 @@ function MyBookings() {
                       {REFUND_LABELS[b.refund.status].text} {formatINR(b.refund.amountInPaise)}
                     </span>
                   )}
-                  {canCancel && <button className="text-sm text-rose-600" onClick={() => void cancel(b)}>Cancel</button>}
+                  {canChange && (
+                    <div className="flex gap-3 text-sm">
+                      <button className="text-indigo-600" onClick={() => setMoving(b)}>Reschedule</button>
+                      <button className="text-rose-600" onClick={() => void cancel(b)}>Cancel</button>
+                    </div>
+                  )}
                 </div>
               </div>
             </Card>
@@ -62,6 +69,18 @@ function MyBookings() {
         })}
         {data?.bookings.length === 0 && <p className="text-slate-500">You have no bookings yet.</p>}
       </div>
+      {moving && (
+        <RescheduleDialog
+          booking={moving}
+          timeZone={typeof moving.businessId === "object" ? moving.businessId.timezone : undefined}
+          onClose={() => setMoving(null)}
+          onDone={(updated) => {
+            setMoving(null);
+            setMessage({ tone: "success", text: `Booking moved to ${formatDateTime(updated.startAt, typeof moving.businessId === "object" ? moving.businessId.timezone : undefined)}.` });
+            void reload();
+          }}
+        />
+      )}
     </main>
   );
 }

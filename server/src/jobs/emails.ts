@@ -5,10 +5,11 @@ import type { IService } from '../models/Service';
 import type { IStaff } from '../models/Staff';
 import { sendEmail } from '../utils/mailer';
 
-export type EmailKind = 'confirmation' | 'reminder-24h' | 'reminder-1h';
+export type EmailKind = 'confirmation' | 'rescheduled' | 'reminder-24h' | 'reminder-1h';
 
 const subjects: Record<EmailKind, string> = {
   confirmation: 'Your booking is confirmed',
+  rescheduled: 'Your booking has been moved',
   'reminder-24h': 'Reminder: your appointment is tomorrow',
   'reminder-1h': 'Reminder: your appointment is in 1 hour',
 };
@@ -25,13 +26,17 @@ export function renderBookingEmail(
     <p>See you soon!</p>`;
 }
 
-/** Sends the email only if the booking is still confirmed (it may have been cancelled since scheduling). */
-export async function sendBookingEmail(bookingId: string, kind: EmailKind): Promise<boolean> {
+/**
+ * Sends the email only if the booking is still confirmed (it may have been cancelled since scheduling)
+ * and, when the job was made for a specific start time, still at that time (it may have been rescheduled).
+ */
+export async function sendBookingEmail(bookingId: string, kind: EmailKind, forStartAt?: string): Promise<boolean> {
   const booking = await Booking.findById(bookingId)
     .populate<{ businessId: IBusiness }>('businessId', 'name timezone')
     .populate<{ serviceId: IService }>('serviceId', 'name')
     .populate<{ staffId: IStaff }>('staffId', 'name');
   if (!booking || booking.status !== 'confirmed') return false;
+  if (forStartAt && booking.startAt.toISOString() !== forStartAt) return false;
 
   const when = DateTime.fromJSDate(booking.startAt, { zone: booking.businessId.timezone }).toFormat(
     "cccc, d LLL yyyy 'at' h:mm a",

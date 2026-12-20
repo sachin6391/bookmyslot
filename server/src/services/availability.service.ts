@@ -52,8 +52,9 @@ async function eligibleStaff(business: IBusiness, service: IService, date: strin
   return staff.filter((s) => !onLeave.has(s._id.toString()));
 }
 
-async function busyByStaff(staffIds: Types.ObjectId[], day: Interval) {
+async function busyByStaff(staffIds: Types.ObjectId[], day: Interval, excludeBookingId?: Types.ObjectId) {
   const bookings = await Booking.find({
+    ...(excludeBookingId && { _id: { $ne: excludeBookingId } }),
     staffId: { $in: staffIds },
     holdsSlot: true,
     startAt: { $lt: day.end },
@@ -74,12 +75,16 @@ function hoursFor(staff: IStaff, business: IBusiness, weekday: number) {
   return hours.find((d) => d.day === weekday);
 }
 
-/** All free start times for a service on a date, with the staff members free at each time. */
+/**
+ * All free start times for a service on a date, with the staff members free at each time.
+ * excludeBookingId: when rescheduling, the booking's own current slot does not count as busy.
+ */
 export async function getAvailability(
   business: IBusiness,
   service: IService,
   date: string,
   staffId?: string,
+  excludeBookingId?: Types.ObjectId,
 ): Promise<Slot[]> {
   assertDateInWindow(business, date);
   await expireStaleHolds(business._id);
@@ -90,6 +95,7 @@ export async function getAvailability(
   const busy = await busyByStaff(
     staff.map((s) => s._id),
     dayRange(date, business.timezone),
+    excludeBookingId,
   );
   const weekday = weekdayOf(date, business.timezone);
   const earliestStart = new Date(Date.now() + business.minNoticeMin * 60_000);

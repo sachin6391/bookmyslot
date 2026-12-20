@@ -30,5 +30,15 @@ export async function onBookingCancelled(booking: IBooking): Promise<void> {
   await safely('live update', async () => {
     emitToBusiness(booking.businessId.toString(), 'booking:updated', await summary(booking._id));
   });
-  await safely('cancel emails', () => cancelBookingEmails(booking._id.toString()));
+  await safely('cancel emails', () => cancelBookingEmails(booking._id.toString(), booking.startAt));
+}
+
+export async function onBookingRescheduled(booking: IBooking, previousStartAt: Date): Promise<void> {
+  await safely('live update', async () => {
+    emitToBusiness(booking.businessId.toString(), 'booking:updated', await summary(booking._id));
+  });
+  await safely('move emails', async () => {
+    await cancelBookingEmails(booking._id.toString(), previousStartAt);
+    await scheduleBookingEmails(booking._id.toString(), booking.startAt, 'rescheduled');
+  });
 }

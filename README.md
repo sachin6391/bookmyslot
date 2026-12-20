@@ -20,6 +20,7 @@ The owner watches new bookings arrive live on a dashboard with revenue and busie
 - **No double booking** — Redis lock + MongoDB transaction + unique partial index; a concurrency test fires 20 parallel requests at one slot.
 - **Payments** — Razorpay orders, checkout signature verification, signed and **idempotent** webhooks, slot released when payment fails or the popup is closed.
 - **Refunds** — cancellation policy per business (full refund until N hours before, then X%), automatic Razorpay refunds on cancel and for late payments, `refund.*` webhooks, owner can retry a failed refund. A refund is claimed atomically first, so it is never sent twice.
+- **Rescheduling** — customers and owners move a booking to a new time with the same three double-booking layers; reminders follow the new time.
 - **Reminders** — BullMQ jobs: confirmation, 24 hours before, 1 hour before; auto-expiry of unpaid holds.
 - **Live dashboard** — Socket.io pushes new bookings to the owner's room only; charts for revenue, busiest hours and top services.
 - **Production-ready** — Zod validation everywhere, Docker, docker-compose, GitHub Actions CI, deploy guide.
@@ -166,7 +167,7 @@ bookmyslot/
 | Auth | `POST /api/auth/register · login · refresh · logout`, `GET /api/auth/me` |
 | Business | `POST /api/business`, `GET/PATCH /api/business/me` |
 | Catalog | `/api/services`, `/api/staff`, `/api/holidays` (CRUD, tenant-scoped) |
-| Bookings | `GET /api/bookings`, `GET /api/bookings/me`, `PATCH /api/bookings/:id/cancel`, `POST /api/bookings/:id/refund/retry` |
+| Bookings | `GET /api/bookings`, `GET /api/bookings/me`, `PATCH /api/bookings/:id/cancel`, `POST /api/bookings/:id/refund/retry`, `GET /api/bookings/:id/reschedule-slots`, `PATCH /api/bookings/:id/reschedule` |
 | Public | `GET /api/public/:slug`, `GET /api/public/:slug/slots`, `POST /api/public/:slug/bookings` |
 | Payments | `POST /api/payments/verify`, `POST /api/payments/webhook`, `POST /api/payments/:bookingId/fail` |
 | Dashboard | `GET /api/dashboard/stats?days=30` |
@@ -238,7 +239,7 @@ _Add your own screenshots to `docs/screenshots/`._
 
 ## What I would add next
 - Socket.io Redis adapter for multiple API instances
-- Rescheduling, recurring appointments and Google Calendar sync
+- Recurring appointments and Google Calendar sync
 - SMS or WhatsApp reminders
 - Playwright end-to-end tests for the booking flow
 

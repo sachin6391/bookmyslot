@@ -312,3 +312,40 @@ show it without a join; the Payment document stays the source of truth."
 5. **What happens to a payment for a booking that was cancelled before it was paid?**
    `markPaid` tries to re-take the slot only for expired/failed bookings. A cancelled booking is never revived, so the payment is refunded in full.
 
+---
+
+## Phase 10 — Rescheduling
+
+### How I explain it
+"Rescheduling moves a confirmed booking to a new time for the same service and price, so there's no new payment.
+It goes through the same three layers as a new booking. First the slot engine checks the new time, with one change:
+`getAvailability` takes an `excludeBookingId`, so the booking's own current slot counts as free and you can move
+10:00 to 10:30 even though the two overlap. Then there's a Redis lock on the new slot, and then a MongoDB
+transaction that bumps the staff version, checks for overlaps (ignoring itself) and updates the booking.
+
+The update is conditional on the *old* staff and start time:
+`findOneAndUpdate({ _id, status: 'confirmed', staffId: old, startAt: old }, { $set: new })`. So if the same booking
+is moved twice at once, only one request matches; the other gets a 409. That's optimistic concurrency without
+a version field. There are tests for both races: two bookings racing for one new slot, and one booking moved
+twice in parallel.
+
+If no staff member is chosen, I keep the current one when they're free at the new time; otherwise anyone free.
+Customers can reschedule online only inside the free-cancellation window. Otherwise 'move it to next month,
+then cancel early' would get around the late-cancellation fee. The owner can always reschedule.
+
+**Reminders.** Email job ids now include the start time (`reminder-24h-<id>-<startMs>`), and each job carries the
+`startAt` it was made for. After a move I remove the old reminders and schedule new ones. Even if an old job
+slipped through, the worker skips it because the booking's start time no longer matches."
+
+### Questions
+1. **Why not cancel and create a new booking?**
+   That would need a new payment and refund, lose the booking id and history, and leave a window where the customer has neither slot. A move is one transaction, so it either fully happens or doesn't.
+2. **Why exclude the booking's own slot from availability?**
+   Otherwise its current interval blocks overlapping new times. Moving 10:00 to 10:30 would look impossible.
+3. **How do you stop two concurrent reschedules of the same booking?**
+   The update's filter includes the old start time and staff. After the first commit, the second filter no longer matches, so it returns null and I return a 409.
+4. **Why put the start time in the reminder job id?**
+   BullMQ ignores a job whose id already exists, including completed ones it keeps. With the old ids, a moved booking might never get a 24h reminder for its new time. A start-time-specific id plus a start-time check in the worker makes stale reminders harmless.
+5. **Why limit customer reschedules?**
+   Rescheduling must not become a way around the cancellation policy. Owners have context, so they aren't limited.
+

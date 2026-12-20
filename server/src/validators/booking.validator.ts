@@ -29,5 +29,16 @@ export const listBookingsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
 
+export const rescheduleBookingSchema = z.object({
+  startAt: z.iso.datetime({ offset: true }).transform((v) => new Date(v)),
+  staffId: objectId.optional(), // omitted = keep the current staff member if free, else anyone free
+});
+
+export const rescheduleSlotsQuerySchema = z.object({
+  date: dateString,
+  staffId: objectId.optional(),
+});
+
+export type RescheduleBookingInput = z.infer<typeof rescheduleBookingSchema>;
 export type CreateBookingInput = z.infer<typeof createBookingSchema>;
 export type ListBookingsQuery = z.infer<typeof listBookingsQuerySchema>;
