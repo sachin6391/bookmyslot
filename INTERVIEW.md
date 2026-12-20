@@ -144,3 +144,35 @@ the payment is marked `refund_required`. I only allow test-mode keys (`rzp_test_
    I set `processedAt` only after success. A retry of that event runs again, which is safe because each step is a conditional update.
 5. **Why not trust the client's "payment success" message?**
    Anyone can call the API. Only a valid HMAC signature, made with a secret the client never sees, proves Razorpay approved the payment.
+
+---
+
+## Phase 5 — Reminders (BullMQ) + live updates (Socket.io)
+
+### How I explain it
+"Sending emails inside the HTTP request would make booking slow and fragile, so I use BullMQ, a job queue on
+Redis. When a booking is confirmed I add three jobs: a confirmation email right away, and two **delayed** jobs
+for 24 hours and 1 hour before the appointment. If the booking is only 3 hours away, the 24h reminder is skipped.
+Each job has a deterministic id like `reminder-24h-<bookingId>`, so scheduling twice never creates duplicates,
+and on cancel I remove the jobs by id. The worker also re-checks that the booking is still confirmed before
+sending, in case something changed. Jobs retry 3 times with exponential backoff.
+
+There is also an `expire-hold` job 10 minutes after a pending booking is created. It frees the slot in MongoDB
+if the customer never paid. That's a backup to the Redis TTL and the lazy cleanup in the availability query.
+
+For live updates I use Socket.io. The owner's dashboard connects with its access token; the server verifies
+the JWT in a handshake middleware and puts the socket into a room called `business:<id>`. When a booking is
+confirmed I emit `booking:new` only to that room, so one business never sees another business's bookings.
+These side effects are wrapped so that a Redis or socket failure is logged but never breaks the booking itself."
+
+### Questions
+1. **Why a queue instead of `setTimeout` for reminders?**
+   `setTimeout` is lost on restart or deploy and does not work across multiple servers. BullMQ stores jobs in Redis, so they survive restarts and retry on failure.
+2. **How do you avoid sending a reminder for a cancelled booking?**
+   I remove the delayed jobs on cancel, and the worker checks `status === 'confirmed'` before sending, as a second guard.
+3. **How do you secure the socket connection?**
+   The JWT is sent in the handshake `auth` field and verified in `io.use`. Customers are rejected, and owners join only their own business room.
+4. **How would you scale Socket.io to several servers?**
+   Add the Socket.io Redis adapter so an emit on one server reaches clients connected to another. Also use sticky sessions or websocket-only transport.
+5. **Why can the worker run in the same process as the API?**
+   It's simpler and fits one free instance. Under load I'd run it as a separate process with `RUN_WORKER=false` on the API, using the `worker.ts` entry point.

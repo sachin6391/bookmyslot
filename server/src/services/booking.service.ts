@@ -7,7 +7,7 @@ import { Staff } from '../models/Staff';
 import { ApiError } from '../utils/ApiError';
 import type { CreateBookingInput, ListBookingsQuery } from '../validators/booking.validator';
 import { getActiveService, getAvailability, getBusinessBySlug } from './availability.service';
-import { onBookingCancelled, onBookingConfirmed } from './bookingEvents';
+import { onBookingCancelled, onBookingConfirmed, onBookingPending } from './bookingEvents';
 import { acquireSlotLock, releaseSlotLock } from './slotLock.service';
 import { todayIn } from './slotEngine';
 import { DateTime } from 'luxon';
@@ -125,6 +125,8 @@ export async function createBooking(slug: string, input: CreateBookingInput, cus
         // Free service: the booking row itself now protects the slot.
         await releaseSlotLock(staffId, input.startAt, lockToken);
         await onBookingConfirmed(booking);
+      } else {
+        await onBookingPending(booking);
       }
       return { booking, business, service };
     } catch (err) {
