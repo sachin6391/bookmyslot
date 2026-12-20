@@ -210,3 +210,34 @@ boundary. All API calls go through a Next.js rewrite, so the refresh cookie stay
    The access token lives in memory. On page load and on any 401, the client calls `/auth/refresh` with the httpOnly cookie. Parallel 401s share a single refresh request.
 5. **Why release the slot when the Razorpay popup is closed?**
    Otherwise the slot stays blocked for the full 10-minute hold, and other customers lose it for nothing.
+
+---
+
+## Phase 7 — Docker, CI and deployment
+
+### How I explain it
+"The server has a multi-stage Dockerfile. The first stage installs all dependencies and compiles TypeScript.
+The second stage starts from a clean Node Alpine image, installs only production dependencies and copies in the
+compiled `dist` folder. The final image is small, has no compiler or test tools, runs as the non-root `node`
+user, and has a health check on `/api/health`.
+
+`docker-compose` runs the server, MongoDB and Redis together. MongoDB is started as a single-node replica set,
+because transactions do not work on a standalone server; the health check initiates the replica set on first start.
+The server waits until Mongo and Redis are healthy.
+
+GitHub Actions runs on every push and pull request: lint and type-check, the Vitest suite (including the
+double-booking concurrency test, on an in-memory MongoDB replica set), a production build of both apps, and a
+Docker image build. In production the client is on Vercel, the API on Render, the database on MongoDB Atlas, and
+Redis on Upstash. All secrets live in each platform's environment variables, never in git."
+
+### Questions
+1. **Why a multi-stage Docker build?**
+   The final image contains only what runs in production — smaller, faster to deploy, and less attack surface.
+2. **Why does MongoDB need a replica set here?**
+   Multi-document transactions need a replica set. Atlas clusters are replica sets by default; locally I start a single-node one.
+3. **How do the tests run in CI without a real database?**
+   `mongodb-memory-server` starts a real `mongod` binary in memory as a replica set, and Redis is replaced with `ioredis-mock`. The tests are real integration tests, but need no external service.
+4. **How do you keep secrets out of the repository?**
+   `.env` is in `.gitignore`, only `.env.example` with empty values is committed, and the server validates required variables at startup.
+5. **What breaks on the free tiers, and how would you fix it?**
+   Render free sleeps, so delayed reminder jobs run late. I'd use a paid instance or a separate background worker, and keep an eye on the Upstash command quota because BullMQ polls Redis.
