@@ -1,16 +1,17 @@
 import { z } from 'zod';
+import { email, optionalPhone, password, personName } from './common';
 
 export const registerSchema = z.object({
-  name: z.string().trim().min(2).max(80),
-  email: z.email().trim().toLowerCase(),
-  password: z.string().min(8).max(128),
+  name: personName,
+  email,
+  password,
   role: z.enum(['owner', 'customer']).default('customer'),
-  phone: z.string().trim().max(20).optional(),
+  phone: optionalPhone,
 });
 
 export const loginSchema = z.object({
-  email: z.email().trim().toLowerCase(),
-  password: z.string().min(1),
+  email,
+  password: z.string().min(1, 'Enter your password').max(128),
 });
 
 export type RegisterInput = z.infer<typeof registerSchema>;

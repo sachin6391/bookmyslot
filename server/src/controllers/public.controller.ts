@@ -3,6 +3,7 @@ import { Service } from '../models/Service';
 import { Staff } from '../models/Staff';
 import { getActiveService, getAvailability, getBusinessBySlug } from '../services/availability.service';
 import * as bookingService from '../services/booking.service';
+import { paymentsEnabled } from '../config/razorpay';
 import { createOrderForBooking } from '../services/payment.service';
 import { parse } from '../utils/validate';
 import { createBookingSchema, slotsQuerySchema, slugParam } from '../validators/booking.validator';
@@ -22,6 +23,7 @@ export async function getBusinessPage(req: Request, res: Response) {
     business: {
       ...{ name, slug, category, description, phone, address, timezone, bookingWindowDays, workingHours },
       ...{ freeCancelHours, lateCancelRefundPercent },
+      paymentsEnabled: paymentsEnabled(),
     },
     services,
     staff,

@@ -2,6 +2,8 @@
 
 import { AlertCircle, CheckCircle2, Info, Loader2, X } from "lucide-react";
 import {
+  createContext,
+  useContext,
   useEffect,
   useState,
   useId,
@@ -34,29 +36,62 @@ export function Button({
   );
 }
 
-export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+interface FieldContextValue {
+  id: string;
+  describedBy?: string;
+  invalid: boolean;
+}
+const FieldContext = createContext<FieldContextValue | null>(null);
+
+/**
+ * Label + control + hint/error. The control (Input, Select, Textarea, PasswordInput) picks up its id,
+ * aria-invalid and aria-describedby from here, so the error is announced with the field.
+ */
+export function Field({ label, hint, error, children }: { label: string; hint?: ReactNode; error?: string; children: ReactNode }) {
+  const id = useId();
+  const hintId = hint ? `${id}-hint` : undefined;
+  const errorId = error ? `${id}-error` : undefined;
+  const describedBy = [errorId, hintId].filter(Boolean).join(" ") || undefined;
   return (
-    <label className="flex flex-col gap-1.5 text-sm">
-      <span className="font-medium text-slate-700">{label}</span>
-      {children}
-      {hint && <span className="text-xs text-slate-500">{hint}</span>}
-    </label>
+    <FieldContext.Provider value={{ id, describedBy, invalid: !!error }}>
+      <div className="flex flex-col gap-1.5 text-sm">
+        <label htmlFor={id} className="font-medium text-slate-700">{label}</label>
+        {children}
+        {error && (
+          <p id={errorId} className="flex items-start gap-1 text-xs font-medium text-rose-600">
+            <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+            {error}
+          </p>
+        )}
+        {hint && <div id={hintId} className="text-xs text-slate-500">{hint}</div>}
+      </div>
+    </FieldContext.Provider>
   );
 }
 
+/** id / aria-invalid / aria-describedby from the surrounding Field, unless the caller set them. */
+function useFieldProps(props: { id?: string; "aria-invalid"?: unknown; "aria-describedby"?: string }) {
+  const field = useContext(FieldContext);
+  return {
+    id: props.id ?? field?.id,
+    "aria-invalid": (props["aria-invalid"] as boolean | undefined) ?? (field?.invalid || undefined),
+    "aria-describedby": props["aria-describedby"] ?? field?.describedBy,
+  };
+}
+
 const inputClass =
-  "h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 disabled:bg-slate-50 disabled:text-slate-500";
+  "h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 disabled:bg-slate-50 disabled:text-slate-500 aria-invalid:border-rose-400 aria-invalid:focus:border-rose-500 aria-invalid:focus:ring-rose-100";
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input className={cx(inputClass, className)} {...props} />;
+  return <input className={cx(inputClass, className)} {...props} {...useFieldProps(props)} />;
 }
 
 export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={cx(inputClass, "h-auto min-h-20 py-2", className)} {...props} />;
+  return <textarea className={cx(inputClass, "h-auto min-h-20 py-2", className)} {...props} {...useFieldProps(props)} />;
 }
 
 export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select className={cx(inputClass, "pr-8", className)} {...props} />;
+  return <select className={cx(inputClass, "pr-8", className)} {...props} {...useFieldProps(props)} />;
 }
 
 export function Card({
@@ -249,13 +284,15 @@ export const formatINR = (paise: number) =>
 /** Password input with a Show/Hide toggle. */
 export function PasswordInput({ className, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type">) {
   const [visible, setVisible] = useState(false);
+  const field = useFieldProps(props);
   return (
     <div className="relative">
-      <input type={visible ? "text" : "password"} className={cx(inputClass, "pr-16", className)} {...props} />
+      <input type={visible ? "text" : "password"} className={cx(inputClass, "pr-16", className)} {...props} {...field} />
       <button
         type="button"
         onClick={() => setVisible((v) => !v)}
         aria-pressed={visible}
+        aria-controls={field.id}
         className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800"
       >
         {visible ? "Hide" : "Show"}

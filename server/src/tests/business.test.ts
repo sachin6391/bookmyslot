@@ -61,7 +61,7 @@ describe('business setup', () => {
     await request(app)
       .patch(`/api/services/${svc.body.service._id}`)
       .set(auth(b.token))
-      .send({ priceInPaise: 1 })
+      .send({ priceInPaise: 100 })
       .expect(404);
 
     // B cannot attach A's service to B's staff either.

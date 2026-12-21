@@ -68,5 +68,7 @@ export function errorMessage(err: unknown): string {
     const first = Object.entries(err.details).find(([, v]) => v?.length);
     if (first) return `${first[0]}: ${first[1]![0]}`;
   }
+  // fetch() rejects with a TypeError when the server can't be reached at all.
+  if (err instanceof TypeError) return "Can't reach the server. Check your connection and try again.";
   return err instanceof Error ? err.message : "Something went wrong";
 }

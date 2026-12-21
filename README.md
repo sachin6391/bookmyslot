@@ -24,6 +24,7 @@ The owner watches new bookings arrive live on a dashboard with revenue and busie
 - **Reminders** — BullMQ jobs: confirmation, 24 hours before, 1 hour before; auto-expiry of unpaid holds.
 - **Live dashboard** — Socket.io pushes new bookings to the owner's room only; charts for revenue (including fees kept from late cancellations), busiest hours and top services.
 - **Polished UI** — one design system (buttons, badges, accessible modals, toasts, skeletons, empty states), a public booking page with a sticky summary and times grouped by part of day, a bookings table with search, filters and pagination, mobile layouts and a keyboard-friendly dashboard. Fonts are self-hosted.
+- **Validation on both sides** — every form checks fields as you type after the first submit, shows the message under the field and focuses the first problem; the API applies the same rules with Zod and returns per-field errors that land on the right input. If Razorpay keys are missing, the booking page and dashboard say so up front instead of failing at checkout.
 - **Production-ready** — Zod validation everywhere, Docker, docker-compose, GitHub Actions CI, deploy guide.
 
 ## Tech stack
@@ -218,12 +219,12 @@ jobs (reminders) are switched off. Everything else works.
 ### Tests
 ```bash
 cd server
-npm test        # 59 tests: auth, tenant isolation, slot engine, concurrency, payments, refunds, reschedule, webhooks, sockets, analytics
+npm test        # 70 tests: auth, tenant isolation, slot engine, concurrency, payments, refunds, reschedule, webhooks, sockets, analytics
 npm run lint    # ESLint + tsc --noEmit
 
 cd ../client
 npx playwright install chromium   # once
-npm run e2e     # browser tests: guest booking, paid booking -> reschedule -> cancel with refund, owner search + cancel, live dashboard
+npm run e2e     # browser tests: guest booking, paid booking -> reschedule -> cancel with refund, form validation, owner search + cancel, live dashboard
 ```
 The E2E run is self-contained: Playwright starts `server/src/scripts/e2e-server.ts` (in-memory MongoDB replica set,
 in-memory Redis, fake Razorpay, fixed seed) on port 5055 and a production build of the client on port 3100, so it

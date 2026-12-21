@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { BOOKING_STATUSES } from '../models/Booking';
-import { dateString, objectId } from './common';
+import { dateString, email, objectId, optionalPhone, personName } from './common';
 
 export const slugParam = z.object({ slug: z.string().min(1).max(60) });
 
@@ -15,9 +15,9 @@ export const createBookingSchema = z.object({
   staffId: objectId.optional(), // omitted = any available staff member
   startAt: z.iso.datetime({ offset: true }).transform((v) => new Date(v)),
   customer: z.object({
-    name: z.string().trim().min(2).max(80),
-    email: z.email().toLowerCase(),
-    phone: z.string().trim().max(20).optional(),
+    name: personName,
+    email,
+    phone: optionalPhone,
   }),
 });
 

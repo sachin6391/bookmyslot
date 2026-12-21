@@ -7,42 +7,44 @@ import { useToast } from "@/components/toast";
 import { WorkingHoursEditor, defaultHours } from "@/components/WorkingHoursEditor";
 import { Alert, Badge, Button, EmptyState, Field, Input, Modal, PageHeader, PasswordInput, Skeleton, cx } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
+import { useForm } from "@/lib/useForm";
+import { rules } from "@/lib/validation";
 import { initials } from "@/lib/format";
 import type { Service, Staff, WorkingDay } from "@/lib/types";
 import { useApiData } from "@/lib/useApiData";
 
-const empty = { name: "", email: "", phone: "", password: "", serviceIds: [] as string[] };
-
 function StaffForm({ editing, services, onClose, onSaved }: { editing: Staff | null; services: Service[]; onClose: () => void; onSaved: () => void }) {
-  const [form, setForm] = useState(
-    editing ? { name: editing.name, email: editing.email ?? "", phone: editing.phone ?? "", password: "", serviceIds: editing.serviceIds } : empty,
+  const f = useForm(
+    { name: editing?.name ?? "", email: editing?.email ?? "", phone: editing?.phone ?? "", password: "" },
+    (v) => ({
+      name: [rules.name()],
+      // A login needs an email to log in with.
+      email: v.password ? [rules.email()] : [rules.optionalEmail()],
+      phone: [rules.optionalPhone()],
+      password: [rules.optionalPassword()],
+    }),
   );
+  const [serviceIds, setServiceIds] = useState<string[]>(editing?.serviceIds ?? []);
   const [customHours, setCustomHours] = useState<WorkingDay[] | null>(editing?.workingHours?.length ? editing.workingHours : null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const badHours = !!customHours?.some((d) => d.isOpen && d.end <= d.start);
+  const [hoursError, setHoursError] = useState("");
 
-  function toggleService(id: string) {
-    const has = form.serviceIds.includes(id);
-    setForm({ ...form, serviceIds: has ? form.serviceIds.filter((x) => x !== id) : [...form.serviceIds, id] });
-  }
+  const toggleService = (id: string) => setServiceIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setError("");
-    setBusy(true);
-    const base = { name: form.name, email: form.email || undefined, phone: form.phone || undefined, serviceIds: form.serviceIds };
-    try {
-      if (editing) {
-        await api(`/staff/${editing._id}`, { method: "PATCH", body: { ...base, workingHours: customHours } });
-      } else {
-        await api("/staff", { method: "POST", body: { ...base, password: form.password || undefined, workingHours: customHours ?? undefined } });
-      }
-      onSaved();
-    } catch (err) {
-      setError(errorMessage(err));
-      setBusy(false);
+  const onSubmit = f.handleSubmit(async (v) => {
+    if (badHours) {
+      setHoursError("Fix the working hours: closing time must be after opening time.");
+      return;
     }
-  }
+    setHoursError("");
+    const base = { name: v.name.trim(), email: v.email.trim(), phone: v.phone.trim(), serviceIds };
+    if (editing) {
+      await api(`/staff/${editing._id}`, { method: "PATCH", body: { ...base, workingHours: customHours } });
+    } else {
+      await api("/staff", { method: "POST", body: { ...base, password: v.password || undefined, workingHours: customHours ?? undefined } });
+    }
+    onSaved();
+  });
 
   return (
     <Modal
@@ -52,21 +54,23 @@ function StaffForm({ editing, services, onClose, onSaved }: { editing: Staff | n
       footer={
         <>
           <Button variant="secondary" type="button" onClick={onClose}>Cancel</Button>
-          <Button type="submit" form="staff-form" loading={busy}>{editing ? "Save changes" : "Add staff"}</Button>
+          <Button type="submit" form="staff-form" loading={f.busy}>{editing ? "Save changes" : "Add staff"}</Button>
         </>
       }
     >
-      <form id="staff-form" onSubmit={submit} className="flex flex-col gap-5">
-        {error && <Alert>{error}</Alert>}
+      <form id="staff-form" onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
+        {(f.formError || hoursError) && <Alert>{f.formError || hoursError}</Alert>}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Name"><Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
-          <Field label="Phone"><Input type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
-          <Field label="Email" hint={editing ? undefined : "Needed if they should log in."}>
-            <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+          <Field label="Name" error={f.errors.name}><Input maxLength={80} autoComplete="off" {...f.bind("name")} /></Field>
+          <Field label="Phone" error={f.errors.phone}>
+            <Input type="tel" inputMode="tel" maxLength={20} placeholder="+91 98765 43210" {...f.bind("phone")} />
+          </Field>
+          <Field label="Email" error={f.errors.email} hint={editing ? undefined : "Needed if they should log in."}>
+            <Input type="email" maxLength={254} autoComplete="off" {...f.bind("email")} />
           </Field>
           {!editing && (
-            <Field label="Login password (optional)" hint="Lets them see their own bookings.">
-              <PasswordInput minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="new-password" />
+            <Field label="Login password (optional)" error={f.errors.password} hint="8+ characters with a letter and a number. Lets them see their own bookings.">
+              <PasswordInput maxLength={128} autoComplete="new-password" {...f.bind("password")} />
             </Field>
           )}
         </div>
@@ -74,7 +78,7 @@ function StaffForm({ editing, services, onClose, onSaved }: { editing: Staff | n
           <legend className="mb-2 text-sm font-medium text-slate-700">Services this person performs</legend>
           <div className="flex flex-wrap gap-2">
             {services.map((s) => {
-              const on = form.serviceIds.includes(s._id);
+              const on = serviceIds.includes(s._id);
               return (
                 <label key={s._id} className={cx("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-indigo-500", on ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-slate-200 text-slate-700 hover:border-slate-300")}>
                   <input type="checkbox" className="sr-only" checked={on} onChange={() => toggleService(s._id)} />
@@ -87,6 +91,9 @@ function StaffForm({ editing, services, onClose, onSaved }: { editing: Staff | n
             })}
             {services.length === 0 && <span className="text-sm text-slate-500">Add services first.</span>}
           </div>
+          {services.length > 0 && serviceIds.length === 0 && (
+            <p className="mt-2 text-xs text-amber-700">Without a service, customers can&apos;t book this person.</p>
+          )}
         </fieldset>
         <div>
           <label className="flex items-center gap-2 text-sm font-medium text-slate-700">

@@ -4,6 +4,7 @@ import { ArrowRight, CalendarClock, CalendarDays, IndianRupee, Receipt } from "l
 import Link from "next/link";
 import { useState } from "react";
 import { BusiestHoursChart, RevenueChart, StatTile, TopServicesChart } from "@/components/charts";
+import { PaymentsBanner } from "@/components/PaymentsBanner";
 import { StatusBadge } from "@/components/status";
 import { useToast } from "@/components/toast";
 import { Alert, EmptyState, PageHeader, Skeleton, cx, formatINR } from "@/components/ui";
@@ -122,6 +123,7 @@ export default function DashboardPage() {
         actions={isOwner && <RangePicker days={days} onChange={setDays} />}
       />
 
+      {isOwner && <PaymentsBanner />}
       {stats.error && <Alert>{stats.error}</Alert>}
 
       {isOwner && !stats.data && !stats.error && <StatsSkeleton />}

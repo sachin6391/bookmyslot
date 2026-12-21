@@ -10,15 +10,22 @@ import { cancellationPolicyText, formatDate, formatDuration, formatTime, googleC
 import { loadRazorpay, openCheckout, type RazorpaySuccess } from "@/lib/razorpay";
 import type { Business, Service, Staff } from "@/lib/types";
 import { useApiData } from "@/lib/useApiData";
+import { useForm } from "@/lib/useForm";
+import { rules } from "@/lib/validation";
 
 interface PublicData {
-  business: Omit<Business, "_id" | "currency" | "slotIntervalMin" | "minNoticeMin">;
+  business: Omit<Business, "_id" | "currency" | "slotIntervalMin" | "minNoticeMin"> & { paymentsEnabled?: boolean };
   services: Service[];
   staff: Pick<Staff, "_id" | "name" | "serviceIds">[];
 }
 interface Slot {
   startAt: string;
   staffIds: string[];
+}
+interface Customer {
+  name: string;
+  email: string;
+  phone?: string;
 }
 interface CreateResult {
   booking: { _id: string; status: string; startAt: string };
@@ -116,6 +123,52 @@ function BusinessHeader({ business }: { business: PublicData["business"] }) {
   );
 }
 
+function PaymentsOffNotice() {
+  return (
+    <Alert tone="info">
+      This business hasn&apos;t switched on online payments yet, so paid services can&apos;t be booked here. Please call them to
+      book, or choose a free service.
+    </Alert>
+  );
+}
+
+/** Name / email / phone with the same rules the API applies. */
+function CustomerForm({
+  defaults,
+  busy,
+  submitLabel,
+  onBook,
+  children,
+}: {
+  defaults: { name: string; email: string };
+  busy: boolean;
+  submitLabel: string;
+  onBook: (c: Customer) => Promise<void>;
+  children?: ReactNode;
+}) {
+  const f = useForm(
+    { name: defaults.name, email: defaults.email, phone: "" },
+    { name: [rules.name()], email: [rules.email()], phone: [rules.optionalPhone()] },
+  );
+  const onSubmit = f.handleSubmit((v) => onBook({ name: v.name.trim(), email: v.email.trim(), phone: v.phone.trim() || undefined }));
+  return (
+    <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+      {f.formError && <Alert>{f.formError}</Alert>}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Name" error={f.errors.name}><Input autoComplete="name" maxLength={80} {...f.bind("name")} /></Field>
+        <Field label="Email" error={f.errors.email}><Input type="email" autoComplete="email" maxLength={254} {...f.bind("email")} /></Field>
+        <Field label="Phone" error={f.errors.phone} hint="Optional, in case the business needs to reach you.">
+          <Input type="tel" inputMode="tel" autoComplete="tel" maxLength={20} placeholder="+91 98765 43210" {...f.bind("phone")} />
+        </Field>
+      </div>
+      {children}
+      <Button size="lg" loading={busy} className="w-full sm:w-auto sm:self-end">
+        {busy ? "Please wait…" : submitLabel}
+      </Button>
+    </form>
+  );
+}
+
 function SummaryRow({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-4 py-2 text-sm">
@@ -203,7 +256,7 @@ export function BookingFlow({ slug }: { slug: string }) {
     void loadSlots(next);
   };
 
-  async function pay(result: CreateResult, customer: { name: string; email: string; phone?: string }) {
+  async function pay(result: CreateResult, customer: Customer) {
     const payment = result.payment!;
     if (!(await loadRazorpay())) throw new Error("Could not load Razorpay Checkout. Check your connection.");
     openCheckout(
@@ -243,15 +296,8 @@ export function BookingFlow({ slug }: { slug: string }) {
     );
   }
 
-  async function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function book(customer: Customer) {
     if (!slot || !service) return;
-    const form = new FormData(e.currentTarget);
-    const customer = {
-      name: String(form.get("name")),
-      email: String(form.get("email")),
-      phone: String(form.get("phone") || "") || undefined,
-    };
     setBusy(true);
     setError("");
     try {
@@ -274,6 +320,8 @@ export function BookingFlow({ slug }: { slug: string }) {
   }
 
   const price = service ? (service.priceInPaise ? formatINR(service.priceInPaise) : "Free") : "—";
+  // Paid service but the business hasn't set up online payments: say so before the customer fills the form.
+  const payBlocked = !!service && service.priceInPaise > 0 && business.paymentsEnabled === false;
 
   if (confirmed && service) {
     return (
@@ -365,6 +413,9 @@ export function BookingFlow({ slug }: { slug: string }) {
                         </span>
                       </span>
                       {s.description && <span className="line-clamp-2 text-sm text-slate-500">{s.description}</span>}
+                      {s.priceInPaise > 0 && business.paymentsEnabled === false && (
+                        <span className="text-xs font-medium text-amber-700">Online payment not available yet</span>
+                      )}
                       <span className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-slate-500">
                         <Clock className="h-3.5 w-3.5" aria-hidden /> {formatDuration(s.durationMin)}
                       </span>
@@ -378,9 +429,10 @@ export function BookingFlow({ slug }: { slug: string }) {
                 })}
               </div>
             )}
+            {payBlocked && <div className="mt-4"><PaymentsOffNotice /></div>}
           </Step>
 
-          {service && staffForService.length > 1 && (
+          {!payBlocked && service && staffForService.length > 1 && (
             <Step n={2} title="Choose staff" done>
               <div className="flex flex-wrap gap-2">
                 <button onClick={() => choose({ staffId: "" })} className={cx(chip(staffId === ""), "px-4 py-2")} aria-pressed={staffId === ""}>
@@ -398,7 +450,7 @@ export function BookingFlow({ slug }: { slug: string }) {
             </Step>
           )}
 
-          {service && (
+          {!payBlocked && service && (
             <Step n={staffForService.length > 1 ? 3 : 2} title="Pick a date" done={!!date} id="step-date">
               <div className="scrollbar-none -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
                 {days.map((d, i) => {
@@ -423,7 +475,7 @@ export function BookingFlow({ slug }: { slug: string }) {
             </Step>
           )}
 
-          {service && date && (
+          {!payBlocked && service && date && (
             <Step n={staffForService.length > 1 ? 4 : 3} title="Pick a time" done={!!slot} id="step-time">
               {slots === null ? (
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">{Array.from({ length: 10 }, (_, i) => <Skeleton key={i} className="h-10" />)}</div>
@@ -452,24 +504,21 @@ export function BookingFlow({ slug }: { slug: string }) {
             </Step>
           )}
 
-          {slot && service && (
+          {!payBlocked && slot && service && (
             <Step n={staffForService.length > 1 ? 5 : 4} title="Your details" id="step-details">
-              <form onSubmit={submit} className="flex flex-col gap-4">
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Name"><Input name="name" required minLength={2} defaultValue={user?.name} autoComplete="name" /></Field>
-                  <Field label="Email"><Input name="email" type="email" required defaultValue={user?.email} autoComplete="email" /></Field>
-                  <Field label="Phone" hint="Optional, in case the business needs to reach you."><Input name="phone" type="tel" autoComplete="tel" /></Field>
-                </div>
+              <CustomerForm
+                defaults={{ name: user?.name ?? "", email: user?.email ?? "" }}
+                busy={busy}
+                submitLabel={service.priceInPaise ? `Pay ${formatINR(service.priceInPaise)} & book` : "Confirm booking"}
+                onBook={book}
+              >
                 <div className="lg:hidden">{summary}</div>
-                <Button size="lg" loading={busy} className="w-full sm:w-auto sm:self-end">
-                  {busy ? "Please wait…" : service.priceInPaise ? `Pay ${formatINR(service.priceInPaise)} & book` : "Confirm booking"}
-                </Button>
-                {!user && (
-                  <p className="text-sm text-slate-500 sm:text-right">
-                    <Link href="/register" className="font-medium text-indigo-600 hover:text-indigo-700">Create an account</Link> to reschedule or cancel online.
-                  </p>
-                )}
-              </form>
+              </CustomerForm>
+              {!user && (
+                <p className="mt-3 text-sm text-slate-500 sm:text-right">
+                  <Link href="/register" className="font-medium text-indigo-600 hover:text-indigo-700">Create an account</Link> to reschedule or cancel online.
+                </p>
+              )}
             </Step>
           )}
         </main>

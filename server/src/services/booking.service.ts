@@ -1,3 +1,4 @@
+import { paymentsUnavailableReason } from '../config/razorpay';
 import mongoose, { type Types } from 'mongoose';
 import { env } from '../config/env';
 import { Booking, type IBooking } from '../models/Booking';
@@ -119,6 +120,9 @@ async function staffForSlot(business: IBusiness, service: IService, input: Creat
 export async function createBooking(slug: string, input: CreateBookingInput, customerId?: string) {
   const business = await getBusinessBySlug(slug);
   const service = await getActiveService(business._id, input.serviceId);
+  // Fail before holding a slot when a paid service can't be paid for.
+  const paymentsOff = service.priceInPaise > 0 ? paymentsUnavailableReason() : null;
+  if (paymentsOff) throw new ApiError(503, paymentsOff);
   const candidates = await staffForSlot(business, service, input);
 
   for (const staffId of candidates) {

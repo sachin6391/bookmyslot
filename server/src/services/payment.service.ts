@@ -1,5 +1,5 @@
 import { env } from '../config/env';
-import { getPaymentGateway } from '../config/razorpay';
+import { gatewayErrorMessage, getPaymentGateway } from '../config/razorpay';
 import { Booking, type IBooking } from '../models/Booking';
 import type { IBusiness } from '../models/Business';
 import { Payment } from '../models/Payment';
@@ -44,7 +44,7 @@ export async function createOrderForBooking(booking: IBooking, business: IBusine
     await releaseBooking(booking._id, 'failed', ['pending_payment']);
     if (err instanceof ApiError) throw err;
     console.error('Razorpay order creation failed', err);
-    throw new ApiError(502, 'Could not start payment, please try again');
+    throw new ApiError(502, gatewayErrorMessage(err));
   }
 }
 

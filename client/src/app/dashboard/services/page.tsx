@@ -3,9 +3,12 @@
 import { Clock, Plus, Scissors } from "lucide-react";
 import { useState } from "react";
 import { useConfirm } from "@/components/confirm";
+import { PaymentsBanner } from "@/components/PaymentsBanner";
 import { useToast } from "@/components/toast";
 import { Alert, Badge, Button, EmptyState, Field, Input, Modal, PageHeader, Skeleton, Textarea, cx, formatINR } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
+import { useForm } from "@/lib/useForm";
+import { rules } from "@/lib/validation";
 import { formatDuration } from "@/lib/format";
 import type { Service } from "@/lib/types";
 import { useApiData } from "@/lib/useApiData";
@@ -14,30 +17,25 @@ const empty = { name: "", price: "", durationMin: "30", bufferMin: "0", descript
 type Form = typeof empty;
 
 function ServiceForm({ initial, editing, onClose, onSaved }: { initial: Form; editing: Service | null; onClose: () => void; onSaved: () => void }) {
-  const [form, setForm] = useState(initial);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [k]: e.target.value });
+  const f = useForm(initial, {
+    name: [rules.text("Name", 2, 100)],
+    price: [rules.price()],
+    durationMin: [rules.int("Duration", 5, 480)],
+    bufferMin: [rules.int("Buffer", 0, 120)],
+    description: [rules.maxLength("Description", 500)],
+  });
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setError("");
-    setBusy(true);
+  const onSubmit = f.handleSubmit(async (v) => {
     const body = {
-      name: form.name,
-      description: form.description || undefined,
-      priceInPaise: Math.round(Number(form.price) * 100),
-      durationMin: Number(form.durationMin),
-      bufferMin: Number(form.bufferMin),
+      name: v.name.trim(),
+      description: v.description.trim(),
+      priceInPaise: Math.round(Number(v.price) * 100),
+      durationMin: Number(v.durationMin),
+      bufferMin: Number(v.bufferMin),
     };
-    try {
-      await api(editing ? `/services/${editing._id}` : "/services", { method: editing ? "PATCH" : "POST", body });
-      onSaved();
-    } catch (err) {
-      setError(errorMessage(err));
-      setBusy(false);
-    }
-  }
+    await api(editing ? `/services/${editing._id}` : "/services", { method: editing ? "PATCH" : "POST", body });
+    onSaved();
+  });
 
   return (
     <Modal
@@ -47,28 +45,30 @@ function ServiceForm({ initial, editing, onClose, onSaved }: { initial: Form; ed
       footer={
         <>
           <Button variant="secondary" type="button" onClick={onClose}>Cancel</Button>
-          <Button type="submit" form="service-form" loading={busy}>{editing ? "Save changes" : "Add service"}</Button>
+          <Button type="submit" form="service-form" loading={f.busy}>{editing ? "Save changes" : "Add service"}</Button>
         </>
       }
     >
-      <form id="service-form" onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
-        {error && <div className="sm:col-span-2"><Alert>{error}</Alert></div>}
+      <form id="service-form" onSubmit={onSubmit} noValidate className="grid gap-4 sm:grid-cols-2">
+        {f.formError && <div className="sm:col-span-2"><Alert>{f.formError}</Alert></div>}
         <div className="sm:col-span-2">
-          <Field label="Name"><Input required value={form.name} onChange={set("name")} placeholder="Haircut" /></Field>
+          <Field label="Name" error={f.errors.name}><Input maxLength={100} placeholder="Haircut" {...f.bind("name")} /></Field>
         </div>
-        <Field label="Price (₹)" hint="Use 0 for a free service.">
-          <Input required type="number" min={0} step="0.01" inputMode="decimal" value={form.price} onChange={set("price")} />
+        <Field label="Price (₹)" error={f.errors.price} hint="Use 0 for a free service. Paid services start at ₹1.">
+          <Input type="number" min={0} step="0.01" inputMode="decimal" {...f.bind("price")} />
         </Field>
-        <Field label="Duration (min)">
-          <Input required type="number" min={5} step={5} value={form.durationMin} onChange={set("durationMin")} />
+        <Field label="Duration (min)" error={f.errors.durationMin} hint="5 minutes to 8 hours.">
+          <Input type="number" min={5} max={480} step={5} inputMode="numeric" {...f.bind("durationMin")} />
         </Field>
         <div className="sm:col-span-2">
-          <Field label="Buffer after (min)" hint="Clean-up time after each appointment. Not shown to customers.">
-            <Input type="number" min={0} step={5} value={form.bufferMin} onChange={set("bufferMin")} />
+          <Field label="Buffer after (min)" error={f.errors.bufferMin} hint="Clean-up time after each appointment, 0–120. Not shown to customers.">
+            <Input type="number" min={0} max={120} step={5} inputMode="numeric" {...f.bind("bufferMin")} />
           </Field>
         </div>
         <div className="sm:col-span-2">
-          <Field label="Description"><Textarea rows={3} value={form.description} onChange={set("description")} placeholder="What's included?" /></Field>
+          <Field label="Description" error={f.errors.description} hint={`${f.values.description.length}/500`}>
+            <Textarea rows={3} maxLength={500} placeholder="What's included?" {...f.bind("description")} />
+          </Field>
         </div>
       </form>
     </Modal>
@@ -117,6 +117,7 @@ export default function ServicesPage() {
         description="What customers can book, how long it takes and what it costs."
         actions={<Button onClick={() => setEditor({ service: null })}><Plus className="h-4 w-4" aria-hidden /> Add service</Button>}
       />
+      <PaymentsBanner />
       {error && <Alert>{error}</Alert>}
 
       {!services ? (

@@ -451,3 +451,37 @@ now self-hosted with the `geist` package."
    `role="dialog"`, `aria-modal`, labelled by its title, focus moves in on open and back on close, Tab is trapped inside, Escape and the backdrop close it, and body scroll is locked.
 5. **How did you test the UI?**
    The E2E suite drives the new UI by roles and labels. A new test searches for a booking, checks Escape closes the confirm dialog without cancelling, then cancels and sees the toast. I also took screenshots of every page on desktop and mobile and fixed what looked wrong.
+
+---
+
+## Phase 14 — Validation everywhere, and a payment bug
+
+### How I explain it
+"The API already validated every request with Zod, but the rules were thin and the UI showed only one error at
+the top of the form. I tightened the server rules in one place (`validators/common.ts`): names must contain letters,
+emails are trimmed and lower-cased *before* the format check, phones allow `+`, spaces and dashes with 7–15 digits,
+passwords need a letter and a number, dates must exist on the calendar (2027-02-29 is rejected), and holidays
+can't be in the past (checked in the business's timezone) or added twice.
+
+On the client, `lib/validation.ts` mirrors those rules and a small `useForm` hook runs them: on submit first, then
+live as the user types, so errors disappear as they're fixed. `Field` wires `aria-invalid` and
+`aria-describedby` to the input, so a screen reader reads the error with the field, and focus jumps to the first
+problem. The server stays the source of truth: its per-field `details` are mapped back onto the same fields.
+
+The payment failure had two causes. Locally there were simply no Razorpay keys, so every paid booking returned
+503 at the very last step. Now the public page gets `paymentsEnabled`, stops at service selection with a clear
+message, the owner sees a banner saying exactly what to set, the API refuses *before* holding a slot, and a 401 from
+Razorpay says 'keys rejected' instead of 'try again'. The second cause was latent: a service priced under ₹1 could
+be saved, but Razorpay's minimum order is ₹1, so it could never be paid. Validation now requires 0 or at least ₹1."
+
+### Questions
+1. **Why validate on the client if the server validates anyway?**
+   Speed and clarity for the user: instant, specific messages without a round trip. The server still validates everything, because any client can be bypassed.
+2. **How do you keep the two sets of rules in sync?**
+   They live in one file on each side with the same messages, and the server's per-field errors are shown on the same inputs, so a mismatch still produces a clear message. With a shared package I'd import one Zod schema in both.
+3. **Why trim before checking the email?**
+   Zod runs checks in order. `z.email().trim()` rejects `" a@b.com"` before trimming; `z.string().trim().pipe(z.email())` normalises first.
+4. **What did the ₹1 rule fix?**
+   Razorpay rejects orders under 100 paise. Without the rule an owner could create a ₹0.50 service that no customer could ever pay for.
+5. **Why check payments before reserving the slot?**
+   Otherwise a slot is held, an order fails, and the slot is released: wasted work and a confusing error at the last step. Failing early is cheaper and clearer.

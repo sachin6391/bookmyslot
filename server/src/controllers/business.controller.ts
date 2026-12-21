@@ -1,3 +1,4 @@
+import { paymentsEnabled, paymentsUnavailableReason } from '../config/razorpay';
 import type { Request, Response } from 'express';
 import { tenantId } from '../middlewares/auth';
 import * as businessService from '../services/business.service';
@@ -10,7 +11,7 @@ export async function create(req: Request, res: Response) {
 }
 
 export async function getMine(req: Request, res: Response) {
-  res.json({ business: await businessService.getBusiness(tenantId(req)) });
+  res.json({ business: await businessService.getBusiness(tenantId(req)), payments: { enabled: paymentsEnabled(), reason: paymentsUnavailableReason() } });
 }
 
 export async function updateMine(req: Request, res: Response) {

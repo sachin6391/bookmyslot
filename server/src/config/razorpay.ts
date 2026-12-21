@@ -54,15 +54,31 @@ class RazorpayGateway implements PaymentGateway {
 
 let gateway: PaymentGateway | undefined;
 
+/** Why online payments can't run, or null when they can. */
+export function paymentsUnavailableReason(): string | null {
+  if (gateway) return null;
+  if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
+    return 'Online payments are not set up yet: add Razorpay test keys (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET) to server/.env';
+  }
+  if (!env.RAZORPAY_KEY_ID.startsWith('rzp_test_')) return 'Only Razorpay TEST keys (rzp_test_...) are allowed in this project';
+  return null;
+}
+
+export const paymentsEnabled = () => paymentsUnavailableReason() === null;
+
+/** Razorpay's SDK rejects with a plain object, e.g. { statusCode: 401, error: { description } }. */
+export function gatewayErrorMessage(err: unknown): string {
+  const e = err as { statusCode?: number; error?: { description?: string } } | null;
+  if (e?.statusCode === 401) return 'Razorpay rejected the API keys. Check RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in server/.env';
+  if (e?.statusCode === 400 && e.error?.description) return `Razorpay: ${e.error.description}`;
+  return 'Could not start payment, please try again';
+}
+
 export function getPaymentGateway(): PaymentGateway {
   if (gateway) return gateway;
-  if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
-    throw new ApiError(503, 'Online payments are not configured (set Razorpay test keys)');
-  }
-  if (!env.RAZORPAY_KEY_ID.startsWith('rzp_test_')) {
-    throw new ApiError(503, 'Only Razorpay TEST keys are allowed in this project');
-  }
-  gateway = new RazorpayGateway(env.RAZORPAY_KEY_ID, env.RAZORPAY_KEY_SECRET);
+  const reason = paymentsUnavailableReason();
+  if (reason) throw new ApiError(503, reason);
+  gateway = new RazorpayGateway(env.RAZORPAY_KEY_ID!, env.RAZORPAY_KEY_SECRET!); // both checked just above
   return gateway;
 }
 

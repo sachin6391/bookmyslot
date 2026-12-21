@@ -1,11 +1,13 @@
 "use client";
 
 import { CalendarOff, Trash2 } from "lucide-react";
-import { useState } from "react";
 import { useConfirm } from "@/components/confirm";
 import { useToast } from "@/components/toast";
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, PageHeader, Select, Skeleton } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
+import { useBusiness } from "@/lib/business";
+import { useForm } from "@/lib/useForm";
+import { rules } from "@/lib/validation";
 import type { Holiday, Staff } from "@/lib/types";
 import { useApiData } from "@/lib/useApiData";
 
@@ -18,28 +20,24 @@ export default function HolidaysPage() {
   const staff = useApiData<{ staff: Staff[] }>("/staff");
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
-  const [form, setForm] = useState({ date: "", staffId: "", reason: "" });
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { business } = useBusiness();
+  // "Today" in the business's own calendar, so an owner abroad can't pick a day that's already over there.
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: business?.timezone }).format(new Date());
+  const f = useForm(
+    { date: "", staffId: "", reason: "" },
+    { date: [rules.dateFrom(today)], reason: [rules.maxLength("Reason", 200)] },
+  );
+  const duplicate = holidays.data?.holidays.some((h) => h.date === f.values.date && (h.staffId?._id ?? "") === f.values.staffId);
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setError("");
-    setBusy(true);
-    try {
-      await api("/holidays", {
-        method: "POST",
-        body: { date: form.date, staffId: form.staffId || null, reason: form.reason || undefined },
-      });
-      setForm({ date: "", staffId: "", reason: "" });
-      toast.success("Closed day added. No one can book it now.");
-      await holidays.reload();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const submit = f.handleSubmit(async (v) => {
+    await api("/holidays", {
+      method: "POST",
+      body: { date: v.date, staffId: v.staffId || null, reason: v.reason.trim() || undefined },
+    });
+    f.reset();
+    toast.success("Closed day added. No one can book it now.");
+    await holidays.reload();
+  });
 
   async function remove(h: Holiday) {
     const ok = await confirm({
@@ -64,21 +62,21 @@ export default function HolidaysPage() {
     <div className="flex flex-col gap-6">
       <PageHeader title="Holidays & leave" description="Close the whole business for a day, or mark one staff member as away." />
       <Card title="Add a closed day">
-        <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.5fr_auto] lg:items-end">
-          {error && <div className="sm:col-span-2 lg:col-span-4"><Alert>{error}</Alert></div>}
-          <Field label="Date">
-            <Input type="date" required value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+        <form onSubmit={submit} noValidate className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.5fr_auto] lg:items-start">
+          {f.formError && <div className="sm:col-span-2 lg:col-span-4"><Alert>{f.formError}</Alert></div>}
+          <Field label="Date" error={f.errors.date ?? (duplicate ? "This day is already closed for them" : undefined)}>
+            <Input type="date" min={today} {...f.bind("date")} />
           </Field>
           <Field label="Who">
-            <Select value={form.staffId} onChange={(e) => setForm({ ...form, staffId: e.target.value })}>
+            <Select {...f.bind("staffId")}>
               <option value="">Whole business</option>
               {staff.data?.staff.map((s) => <option key={s._id} value={s._id}>{s.name}</option>)}
             </Select>
           </Field>
-          <Field label="Reason (optional)">
-            <Input value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="Diwali" />
+          <Field label="Reason (optional)" error={f.errors.reason}>
+            <Input maxLength={200} placeholder="Diwali" {...f.bind("reason")} />
           </Field>
-          <Button type="submit" loading={busy}>Add</Button>
+          <Button type="submit" loading={f.busy} disabled={duplicate} className="lg:mt-[1.625rem]">Add</Button>
         </form>
       </Card>
 

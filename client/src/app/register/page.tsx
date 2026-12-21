@@ -2,36 +2,47 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { AuthCard } from "@/components/AuthCard";
 import { Alert, Button, Field, Input, PasswordInput, Select } from "@/components/ui";
-import { errorMessage } from "@/lib/api";
 import { homeFor, useAuth } from "@/lib/auth";
+import { useForm } from "@/lib/useForm";
+import { rules } from "@/lib/validation";
+
+/** Live checklist under the password, so people see the rules before submitting. */
+function PasswordChecklist({ value }: { value: string }) {
+  const items = [
+    { ok: value.length >= 8, text: "8+ characters" },
+    { ok: /[A-Za-z]/.test(value), text: "a letter" },
+    { ok: /[0-9]/.test(value), text: "a number" },
+  ];
+  return (
+    <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+      {items.map((i) => (
+        <li key={i.text} className={i.ok ? "text-emerald-600" : "text-slate-500"}>
+          {i.ok ? "✓" : "○"} {i.text}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export default function RegisterPage() {
   const { register } = useAuth();
   const router = useRouter();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const f = useForm(
+    { name: "", email: "", password: "", role: "owner" },
+    { name: [rules.name()], email: [rules.email()], password: [rules.password()] },
+  );
 
-  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    setBusy(true);
-    setError("");
-    try {
-      const user = await register({
-        name: String(form.get("name")),
-        email: String(form.get("email")),
-        password: String(form.get("password")),
-        role: form.get("role") === "owner" ? "owner" : "customer",
-      });
-      router.push(homeFor(user));
-    } catch (err) {
-      setError(errorMessage(err));
-      setBusy(false);
-    }
-  }
+  const onSubmit = f.handleSubmit(async (v) => {
+    const user = await register({
+      name: v.name.trim(),
+      email: v.email.trim(),
+      password: v.password,
+      role: v.role === "owner" ? "owner" : "customer",
+    });
+    router.push(homeFor(user));
+  });
 
   return (
     <AuthCard
@@ -46,24 +57,24 @@ export default function RegisterPage() {
         </>
       }
     >
-      <form onSubmit={onSubmit} className="flex flex-col gap-4">
-        {error && <Alert>{error}</Alert>}
-        <Field label="Name">
-          <Input name="name" required minLength={2} autoComplete="name" />
-        </Field>
-        <Field label="Email">
-          <Input name="email" type="email" required autoComplete="email" />
-        </Field>
-        <Field label="Password" hint="At least 8 characters.">
-          <PasswordInput name="password" required minLength={8} autoComplete="new-password" />
-        </Field>
+      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+        {f.formError && <Alert>{f.formError}</Alert>}
         <Field label="I am a">
-          <Select name="role" defaultValue="owner">
+          <Select {...f.bind("role")}>
             <option value="owner">Business owner</option>
             <option value="customer">Customer</option>
           </Select>
         </Field>
-        <Button size="lg" loading={busy}>{busy ? "Creating…" : "Create account"}</Button>
+        <Field label="Name" error={f.errors.name}>
+          <Input autoComplete="name" maxLength={80} {...f.bind("name")} />
+        </Field>
+        <Field label="Email" error={f.errors.email}>
+          <Input type="email" autoComplete="email" maxLength={254} {...f.bind("email")} />
+        </Field>
+        <Field label="Password" error={f.errors.password} hint={<PasswordChecklist value={f.values.password} />}>
+          <PasswordInput autoComplete="new-password" maxLength={128} {...f.bind("password")} />
+        </Field>
+        <Button size="lg" loading={f.busy}>{f.busy ? "Creating…" : "Create account"}</Button>
       </form>
     </AuthCard>
   );

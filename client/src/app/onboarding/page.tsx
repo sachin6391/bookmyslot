@@ -1,45 +1,34 @@
 "use client";
 
+import { Store } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { RequireAuth } from "@/components/RequireAuth";
 import { SiteHeader } from "@/components/SiteHeader";
-import { Store } from "lucide-react";
 import { Alert, Button, Field, Input, Select } from "@/components/ui";
-import { timeZoneOptions } from "@/lib/format";
-import { api, errorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { timeZoneOptions } from "@/lib/format";
 import type { Business } from "@/lib/types";
+import { useForm } from "@/lib/useForm";
+import { rules } from "@/lib/validation";
 
 export default function OnboardingPage() {
   const { user, applySession } = useAuth();
   const router = useRouter();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const f = useForm(
+    { name: "", slug: "", category: "salon", timezone: "Asia/Kolkata" },
+    { name: [rules.text("Business name", 2, 100)], slug: [rules.slug(true)], timezone: [rules.required("Timezone")] },
+  );
 
-  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    const slug = String(form.get("slug") || "").trim();
-    setBusy(true);
-    setError("");
-    try {
-      const res = await api<{ business: Business; accessToken: string }>("/business", {
-        method: "POST",
-        body: {
-          name: String(form.get("name")),
-          category: String(form.get("category")),
-          timezone: String(form.get("timezone")),
-          ...(slug && { slug }),
-        },
-      });
-      applySession({ accessToken: res.accessToken, user: { ...user!, businessId: res.business._id } });
-      router.push("/dashboard/services");
-    } catch (err) {
-      setError(errorMessage(err));
-      setBusy(false);
-    }
-  }
+  const onSubmit = f.handleSubmit(async (v) => {
+    const slug = v.slug.trim();
+    const res = await api<{ business: Business; accessToken: string }>("/business", {
+      method: "POST",
+      body: { name: v.name.trim(), category: v.category, timezone: v.timezone, ...(slug && { slug }) },
+    });
+    applySession({ accessToken: res.accessToken, user: { ...user!, businessId: res.business._id } });
+    router.push("/dashboard/services");
+  });
 
   return (
     <RequireAuth roles={["owner"]}>
@@ -53,31 +42,37 @@ export default function OnboardingPage() {
           <p className="mt-1 text-sm text-slate-500">Next you&apos;ll add services and staff. You can change all of this later.</p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <form onSubmit={onSubmit} className="flex flex-col gap-4">
-            {error && <Alert>{error}</Alert>}
-            <Field label="Business name">
-              <Input name="name" required minLength={2} placeholder="Glow Salon" />
+          <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+            {f.formError && <Alert>{f.formError}</Alert>}
+            <Field label="Business name" error={f.errors.name}>
+              <Input maxLength={100} placeholder="Glow Salon" {...f.bind("name")} />
             </Field>
-            <Field label="Booking link (optional)" hint="Leave empty to generate one from the name.">
+            <Field label="Booking link (optional)" error={f.errors.slug} hint="Leave empty to generate one from the name. Lowercase letters, numbers and dashes.">
               <div className="flex rounded-lg shadow-sm">
                 <span className="inline-flex items-center rounded-l-lg border border-r-0 border-slate-300 bg-slate-50 px-3 text-sm text-slate-500">/b/</span>
-                <Input name="slug" className="rounded-l-none shadow-none" placeholder="glow-salon" pattern="[a-z0-9]+(-[a-z0-9]+)*" />
+                <Input
+                  className="rounded-l-none shadow-none"
+                  placeholder="glow-salon"
+                  maxLength={50}
+                  {...f.bind("slug")}
+                  onChange={(e) => f.setValue("slug", e.target.value.toLowerCase().replace(/\s+/g, "-"))}
+                />
               </div>
             </Field>
             <Field label="Category">
-              <Select name="category" defaultValue="salon">
+              <Select {...f.bind("category")}>
                 <option value="salon">Salon</option>
                 <option value="gym">Gym</option>
                 <option value="consultant">Consultant</option>
                 <option value="other">Other</option>
               </Select>
             </Field>
-            <Field label="Timezone">
-              <Select name="timezone" defaultValue="Asia/Kolkata" required>
+            <Field label="Timezone" error={f.errors.timezone}>
+              <Select {...f.bind("timezone")}>
                 {timeZoneOptions("Asia/Kolkata").map((tz) => <option key={tz} value={tz}>{tz.replaceAll("_", " ")}</option>)}
               </Select>
             </Field>
-            <Button size="lg" loading={busy}>{busy ? "Creating…" : "Create business"}</Button>
+            <Button size="lg" loading={f.busy}>{f.busy ? "Creating…" : "Create business"}</Button>
           </form>
         </div>
       </main>

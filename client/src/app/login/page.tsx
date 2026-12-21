@@ -2,31 +2,21 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { AuthCard } from "@/components/AuthCard";
 import { Alert, Button, Field, Input, PasswordInput } from "@/components/ui";
-import { errorMessage } from "@/lib/api";
 import { homeFor, useAuth } from "@/lib/auth";
+import { useForm } from "@/lib/useForm";
+import { rules } from "@/lib/validation";
 
 export default function LoginPage() {
   const { login } = useAuth();
   const router = useRouter();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const f = useForm({ email: "", password: "" }, { email: [rules.email()], password: [rules.required("Password")] });
 
-  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    setBusy(true);
-    setError("");
-    try {
-      const user = await login(String(form.get("email")), String(form.get("password")));
-      router.push(homeFor(user));
-    } catch (err) {
-      setError(errorMessage(err));
-      setBusy(false);
-    }
-  }
+  const onSubmit = f.handleSubmit(async (v) => {
+    const user = await login(v.email.trim(), v.password);
+    router.push(homeFor(user));
+  });
 
   return (
     <AuthCard
@@ -41,15 +31,15 @@ export default function LoginPage() {
         </>
       }
     >
-      <form onSubmit={onSubmit} className="flex flex-col gap-4">
-        {error && <Alert>{error}</Alert>}
-        <Field label="Email">
-          <Input name="email" type="email" required autoComplete="email" />
+      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+        {f.formError && <Alert>{f.formError}</Alert>}
+        <Field label="Email" error={f.errors.email}>
+          <Input type="email" autoComplete="email" {...f.bind("email")} />
         </Field>
-        <Field label="Password">
-          <PasswordInput name="password" required autoComplete="current-password" />
+        <Field label="Password" error={f.errors.password}>
+          <PasswordInput autoComplete="current-password" {...f.bind("password")} />
         </Field>
-        <Button size="lg" loading={busy}>{busy ? "Logging in…" : "Log in"}</Button>
+        <Button size="lg" loading={f.busy}>{f.busy ? "Logging in…" : "Log in"}</Button>
       </form>
     </AuthCard>
   );

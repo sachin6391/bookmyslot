@@ -187,6 +187,7 @@ Client connects with access token -> joins room `business:<id>`. Events: `bookin
 | 11 | Playwright E2E for the booking flow (free + paid with a fake Razorpay), self-contained e2e server, CI job |
 | 12 | Analytics revenue = money kept: confirmed price + late-cancel fees (price − refund); counts stay confirmed-only |
 | 13 | UI overhaul: design system, public booking page, dashboard shell, bookings search/filters/pagination (API), accessible modals and toasts |
+| 14 | Form validation on client and server (shared rules, per-field errors), payments-not-configured handling, ₹1 minimum for paid services |
 
 ### Refund rules (phase 9)
 - Business fields `freeCancelHours` (default 24) and `lateCancelRefundPercent` (default 50).

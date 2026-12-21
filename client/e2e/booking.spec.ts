@@ -84,6 +84,35 @@ test("a customer pays, reschedules, then cancels and gets a full refund", async 
   await expect(card.getByText("Cancelled", { exact: true })).toBeVisible();
 });
 
+test("forms explain what is wrong, field by field", async ({ page }) => {
+  await page.goto("/register");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByText("Name is required")).toBeVisible();
+  await expect(page.getByText("Email is required")).toBeVisible();
+  await expect(page.getByText("Password is required")).toBeVisible();
+  await expect(page.getByLabel("Name")).toBeFocused(); // first invalid field
+
+  await page.getByLabel("Name").fill("N");
+  await page.getByLabel("Email").fill("not-an-email");
+  await page.getByLabel(/Password/).fill("password");
+  await expect(page.getByText("Name must be at least 2 characters")).toBeVisible();
+  await expect(page.getByText("Enter a valid email address")).toBeVisible();
+  await expect(page.getByText("Password must contain a letter and a number")).toBeVisible();
+  await expect(page.getByLabel("Email")).toHaveAttribute("aria-invalid", "true");
+
+  // Booking details: a bad phone is caught before anything is sent.
+  await chooseSlot(page, "Free check-up", 5);
+  await page.getByLabel("Name").fill("Guest User");
+  await page.getByLabel("Email").fill(`guest-${unique()}@e2e.test`);
+  await page.getByLabel("Phone").fill("call me");
+  await page.getByRole("button", { name: "Confirm booking" }).click();
+  await expect(page.getByText(/Enter a valid phone number/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Booking confirmed" })).toBeHidden();
+  await page.getByLabel("Phone").fill("+91 98765 43210");
+  await page.getByRole("button", { name: "Confirm booking" }).click();
+  await expect(page.getByRole("heading", { name: "Booking confirmed" })).toBeVisible();
+});
+
 async function logInAsOwner(page: Page) {
   await page.goto("/login");
   await page.getByLabel("Email").fill(OWNER.email);

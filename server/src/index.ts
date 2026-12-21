@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { env } from './config/env';
+import { paymentsUnavailableReason } from './config/razorpay';
 import { connectDB, disconnectDB } from './config/db';
 import { closeRedis } from './config/redis';
 import { createApp } from './app';
@@ -16,6 +17,8 @@ async function main() {
   const worker = process.env.RUN_WORKER === 'false' ? null : startWorker();
 
   server.listen(env.PORT, () => console.log(`API running on http://localhost:${env.PORT}`));
+  const paymentsOff = paymentsUnavailableReason();
+  if (paymentsOff) console.warn(`[payments] ${paymentsOff}. Paid services can't be booked until then.`);
 
   const shutdown = async (signal: string) => {
     console.log(`${signal} received, shutting down`);
