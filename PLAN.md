@@ -139,7 +139,7 @@ Indexes: **unique `(staffId, startAt)` partial on `holdsSlot: true`** (last line
 ### Bookings (owner/staff)
 | method | path |
 |---|---|
-| GET | /bookings?from&to&status&staffId |
+| GET | /bookings?when=upcoming\|past&q&status&staffId&from&to&page&limit — paginated `{ bookings, total, page, pages }`; `q` searches customer name/email/phone as plain text |
 | PATCH | /bookings/:id/cancel — paid booking: refund per cancellation policy |
 | POST | /bookings/:id/refund/retry — owner retries a refund that failed at the gateway |
 | GET | /bookings/:id/reschedule-slots?date&staffId? — free times for moving this booking (its own slot counts as free) |
@@ -186,6 +186,7 @@ Client connects with access token -> joins room `business:<id>`. Events: `bookin
 | 10 | Reschedule: move a confirmed booking to a new time in one transaction (same service, no new payment), reminders re-scheduled |
 | 11 | Playwright E2E for the booking flow (free + paid with a fake Razorpay), self-contained e2e server, CI job |
 | 12 | Analytics revenue = money kept: confirmed price + late-cancel fees (price − refund); counts stay confirmed-only |
+| 13 | UI overhaul: design system, public booking page, dashboard shell, bookings search/filters/pagination (API), accessible modals and toasts |
 
 ### Refund rules (phase 9)
 - Business fields `freeCancelHours` (default 24) and `lateCancelRefundPercent` (default 50).

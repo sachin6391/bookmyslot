@@ -173,19 +173,41 @@ async function staffIdOf(user: Requester): Promise<Types.ObjectId | undefined> {
   return staff?._id;
 }
 
+const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * One page of the business's bookings, newest first ("upcoming": soonest first).
+ * Returns the page plus totals so the UI can paginate.
+ */
 export async function listBookings(user: Requester, q: ListBookingsQuery) {
   const filter: Record<string, unknown> = { businessId: user.businessId };
   if (q.status) filter.status = q.status;
   if (q.staffId) filter.staffId = q.staffId;
   if (user.role === 'staff') filter.staffId = (await staffIdOf(user)) ?? null; // staff see only their own
-  if (q.from || q.to) {
-    filter.startAt = { ...(q.from && { $gte: new Date(q.from) }), ...(q.to && { $lt: new Date(q.to) }) };
+
+  const startAt: Record<string, Date> = {};
+  if (q.from) startAt.$gte = new Date(q.from);
+  if (q.to) startAt.$lt = new Date(q.to);
+  const now = new Date();
+  if (q.when === 'upcoming' && !(startAt.$gte && startAt.$gte > now)) startAt.$gte = now;
+  if (q.when === 'past' && !(startAt.$lt && startAt.$lt < now)) startAt.$lt = now;
+  if (Object.keys(startAt).length) filter.startAt = startAt;
+
+  if (q.q) {
+    const re = new RegExp(escapeRegex(q.q), 'i');
+    filter.$or = [{ 'customer.name': re }, { 'customer.email': re }, { 'customer.phone': re }];
   }
-  return Booking.find(filter)
-    .sort({ startAt: -1 })
-    .limit(q.limit)
-    .populate('serviceId', 'name durationMin')
-    .populate('staffId', 'name');
+
+  const [bookings, total] = await Promise.all([
+    Booking.find(filter)
+      .sort({ startAt: q.when === 'upcoming' ? 1 : -1 })
+      .skip((q.page - 1) * q.limit)
+      .limit(q.limit)
+      .populate('serviceId', 'name durationMin')
+      .populate('staffId', 'name'),
+    Booking.countDocuments(filter),
+  ]);
+  return { bookings, total, page: q.page, pages: Math.max(1, Math.ceil(total / q.limit)) };
 }
 
 export function myBookings(customerId: string) {

@@ -1,36 +1,25 @@
 "use client";
 
+import { Check, Mail, Phone, Plus, Users } from "lucide-react";
 import { useState } from "react";
+import { useConfirm } from "@/components/confirm";
+import { useToast } from "@/components/toast";
 import { WorkingHoursEditor, defaultHours } from "@/components/WorkingHoursEditor";
-import { Alert, Button, Card, Field, Input } from "@/components/ui";
+import { Alert, Badge, Button, EmptyState, Field, Input, Modal, PageHeader, PasswordInput, Skeleton, cx } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
+import { initials } from "@/lib/format";
 import type { Service, Staff, WorkingDay } from "@/lib/types";
 import { useApiData } from "@/lib/useApiData";
 
 const empty = { name: "", email: "", phone: "", password: "", serviceIds: [] as string[] };
 
-export default function StaffPage() {
-  const staff = useApiData<{ staff: Staff[] }>("/staff");
-  const services = useApiData<{ services: Service[] }>("/services");
-  const [form, setForm] = useState(empty);
-  const [editing, setEditing] = useState<Staff | null>(null);
-  const [customHours, setCustomHours] = useState<WorkingDay[] | null>(null);
+function StaffForm({ editing, services, onClose, onSaved }: { editing: Staff | null; services: Service[]; onClose: () => void; onSaved: () => void }) {
+  const [form, setForm] = useState(
+    editing ? { name: editing.name, email: editing.email ?? "", phone: editing.phone ?? "", password: "", serviceIds: editing.serviceIds } : empty,
+  );
+  const [customHours, setCustomHours] = useState<WorkingDay[] | null>(editing?.workingHours?.length ? editing.workingHours : null);
   const [error, setError] = useState("");
-
-  const activeServices = services.data?.services.filter((s) => s.isActive) ?? [];
-  const serviceName = (id: string) => services.data?.services.find((s) => s._id === id)?.name ?? "—";
-
-  function startEdit(s: Staff) {
-    setEditing(s);
-    setForm({ name: s.name, email: s.email ?? "", phone: s.phone ?? "", password: "", serviceIds: s.serviceIds });
-    setCustomHours(s.workingHours?.length ? s.workingHours : null);
-  }
-
-  function reset() {
-    setEditing(null);
-    setForm(empty);
-    setCustomHours(null);
-  }
+  const [busy, setBusy] = useState(false);
 
   function toggleService(id: string) {
     const has = form.serviceIds.includes(id);
@@ -40,115 +29,167 @@ export default function StaffPage() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    const base = {
-      name: form.name,
-      email: form.email || undefined,
-      phone: form.phone || undefined,
-      serviceIds: form.serviceIds,
-    };
+    setBusy(true);
+    const base = { name: form.name, email: form.email || undefined, phone: form.phone || undefined, serviceIds: form.serviceIds };
     try {
       if (editing) {
         await api(`/staff/${editing._id}`, { method: "PATCH", body: { ...base, workingHours: customHours } });
       } else {
-        await api("/staff", {
-          method: "POST",
-          body: { ...base, password: form.password || undefined, workingHours: customHours ?? undefined },
-        });
+        await api("/staff", { method: "POST", body: { ...base, password: form.password || undefined, workingHours: customHours ?? undefined } });
       }
-      reset();
-      await staff.reload();
+      onSaved();
     } catch (err) {
       setError(errorMessage(err));
+      setBusy(false);
     }
   }
 
+  return (
+    <Modal
+      title={editing ? `Edit ${editing.name}` : "Add a staff member"}
+      size="lg"
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" type="button" onClick={onClose}>Cancel</Button>
+          <Button type="submit" form="staff-form" loading={busy}>{editing ? "Save changes" : "Add staff"}</Button>
+        </>
+      }
+    >
+      <form id="staff-form" onSubmit={submit} className="flex flex-col gap-5">
+        {error && <Alert>{error}</Alert>}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Name"><Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
+          <Field label="Phone"><Input type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
+          <Field label="Email" hint={editing ? undefined : "Needed if they should log in."}>
+            <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+          </Field>
+          {!editing && (
+            <Field label="Login password (optional)" hint="Lets them see their own bookings.">
+              <PasswordInput minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="new-password" />
+            </Field>
+          )}
+        </div>
+        <fieldset>
+          <legend className="mb-2 text-sm font-medium text-slate-700">Services this person performs</legend>
+          <div className="flex flex-wrap gap-2">
+            {services.map((s) => {
+              const on = form.serviceIds.includes(s._id);
+              return (
+                <label key={s._id} className={cx("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-indigo-500", on ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-slate-200 text-slate-700 hover:border-slate-300")}>
+                  <input type="checkbox" className="sr-only" checked={on} onChange={() => toggleService(s._id)} />
+                  <span className={cx("flex h-4 w-4 items-center justify-center rounded border", on ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-300")} aria-hidden>
+                    {on && <Check className="h-3 w-3" />}
+                  </span>
+                  {s.name}
+                </label>
+              );
+            })}
+            {services.length === 0 && <span className="text-sm text-slate-500">Add services first.</span>}
+          </div>
+        </fieldset>
+        <div>
+          <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+            <input type="checkbox" className="h-4 w-4 accent-indigo-600" checked={!!customHours} onChange={(e) => setCustomHours(e.target.checked ? defaultHours() : null)} />
+            Custom working hours
+          </label>
+          <p className="mt-1 ml-6 text-xs text-slate-500">Otherwise your business hours apply.</p>
+          {customHours && <div className="mt-3"><WorkingHoursEditor value={customHours} onChange={setCustomHours} /></div>}
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+export default function StaffPage() {
+  const staff = useApiData<{ staff: Staff[] }>("/staff");
+  const services = useApiData<{ services: Service[] }>("/services");
+  const toast = useToast();
+  const { confirm, dialog } = useConfirm();
+  const [editor, setEditor] = useState<{ staff: Staff | null } | null>(null);
+
+  const activeServices = services.data?.services.filter((s) => s.isActive) ?? [];
+  const serviceName = (id: string) => services.data?.services.find((s) => s._id === id)?.name;
+
   async function toggleActive(s: Staff) {
-    await api(`/staff/${s._id}`, { method: "PATCH", body: { isActive: !s.isActive } });
+    if (s.isActive) {
+      const ok = await confirm({
+        title: `Deactivate ${s.name}?`,
+        message: "They can no longer be booked. Their existing bookings are kept.",
+        confirmLabel: "Deactivate",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    try {
+      await api(`/staff/${s._id}`, { method: "PATCH", body: { isActive: !s.isActive } });
+      toast.success(s.isActive ? `${s.name} deactivated.` : `${s.name} activated.`);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
     await staff.reload();
   }
 
+  const list = staff.data?.staff;
+  const add = <Button onClick={() => setEditor({ staff: null })}><Plus className="h-4 w-4" aria-hidden /> Add staff</Button>;
+
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Staff</h1>
-      <Card title={editing ? `Edit ${editing.name}` : "Add a staff member"}>
-        <form onSubmit={submit} className="flex flex-col gap-4">
-          {error && <Alert>{error}</Alert>}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Field label="Name">
-              <Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            </Field>
-            <Field label="Email">
-              <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-            </Field>
-            <Field label="Phone">
-              <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-            </Field>
-            {!editing && (
-              <Field label="Login password (optional)">
-                <Input type="password" minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-              </Field>
-            )}
-          </div>
-          <div>
-            <p className="mb-2 text-sm font-medium text-slate-700">Services this person performs</p>
-            <div className="flex flex-wrap gap-2">
-              {activeServices.map((s) => (
-                <label key={s._id} className="flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-sm">
-                  <input type="checkbox" checked={form.serviceIds.includes(s._id)} onChange={() => toggleService(s._id)} />
-                  {s.name}
-                </label>
-              ))}
-              {activeServices.length === 0 && <span className="text-sm text-slate-500">Add services first.</span>}
-            </div>
-          </div>
-          <div>
-            <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
-              <input
-                type="checkbox"
-                checked={!!customHours}
-                onChange={(e) => setCustomHours(e.target.checked ? defaultHours() : null)}
-              />
-              Custom working hours (otherwise business hours apply)
-            </label>
-            {customHours && (
-              <div className="mt-3">
-                <WorkingHoursEditor value={customHours} onChange={setCustomHours} />
+      <PageHeader title="Staff" description="Who does the work, which services they offer and when they're available." actions={add} />
+      {staff.error && <Alert>{staff.error}</Alert>}
+
+      {!list ? (
+        <div className="grid gap-4 md:grid-cols-2">{[0, 1].map((i) => <Skeleton key={i} className="h-44 rounded-2xl" />)}</div>
+      ) : list.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <EmptyState icon={<Users className="h-5 w-5" />} title="No staff yet" action={add}>
+            Add at least one person so customers have someone to book with.
+          </EmptyState>
+        </div>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {list.map((s) => (
+            <article key={s._id} className={cx("flex flex-col rounded-2xl border bg-white p-5 shadow-sm", s.isActive ? "border-slate-200" : "border-dashed border-slate-300 opacity-70")}>
+              <div className="flex items-start gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-sm font-semibold text-indigo-700" aria-hidden>{initials(s.name)}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-semibold text-slate-900">{s.name}</h3>
+                    {s.isActive ? <Badge tone="success" dot>Active</Badge> : <Badge>Inactive</Badge>}
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+                    {s.email && <span className="inline-flex items-center gap-1"><Mail className="h-3.5 w-3.5" aria-hidden />{s.email}</span>}
+                    {s.phone && <span className="inline-flex items-center gap-1"><Phone className="h-3.5 w-3.5" aria-hidden />{s.phone}</span>}
+                    <span>{s.workingHours?.length ? "Custom hours" : "Business hours"}</span>
+                  </div>
+                </div>
               </div>
-            )}
-          </div>
-          <div className="flex gap-2">
-            <Button type="submit">{editing ? "Save" : "Add staff"}</Button>
-            {editing && <Button type="button" variant="secondary" onClick={reset}>Cancel</Button>}
-          </div>
-        </form>
-      </Card>
-      <Card>
-        <table className="w-full text-left text-sm">
-          <thead className="text-slate-500">
-            <tr><th className="py-2">Name</th><th>Services</th><th>Hours</th><th>Status</th><th /></tr>
-          </thead>
-          <tbody>
-            {staff.data?.staff.map((s) => (
-              <tr key={s._id} className="border-t border-slate-100">
-                <td className="py-2">
-                  <div className="font-medium">{s.name}</div>
-                  <div className="text-xs text-slate-500">{s.email}</div>
-                </td>
-                <td>{s.serviceIds.map(serviceName).join(", ") || "—"}</td>
-                <td>{s.workingHours?.length ? "Custom" : "Business"}</td>
-                <td>{s.isActive ? <span className="text-emerald-600">Active</span> : <span className="text-slate-400">Inactive</span>}</td>
-                <td className="space-x-3 text-right">
-                  <button className="text-indigo-600" onClick={() => startEdit(s)}>Edit</button>
-                  <button className="text-slate-500" onClick={() => void toggleActive(s)}>{s.isActive ? "Deactivate" : "Activate"}</button>
-                </td>
-              </tr>
-            ))}
-            {staff.data?.staff.length === 0 && (
-              <tr><td colSpan={5} className="py-6 text-center text-slate-500">No staff yet.</td></tr>
-            )}
-          </tbody>
-        </table>
-      </Card>
+              <div className="mt-4 flex flex-wrap gap-1.5">
+                {s.serviceIds.map((id) => serviceName(id)).filter(Boolean).map((name) => <Badge key={name} tone="brand">{name}</Badge>)}
+                {s.serviceIds.length === 0 && <span className="text-sm text-amber-700">No services assigned, so they can&apos;t be booked.</span>}
+              </div>
+              <div className="mt-4 flex gap-2 border-t border-slate-100 pt-4">
+                <Button size="sm" variant="secondary" onClick={() => setEditor({ staff: s })}>Edit</Button>
+                <Button size="sm" variant="ghost" onClick={() => void toggleActive(s)}>{s.isActive ? "Deactivate" : "Activate"}</Button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {editor && (
+        <StaffForm
+          editing={editor.staff}
+          services={activeServices}
+          onClose={() => setEditor(null)}
+          onSaved={() => {
+            toast.success(editor.staff ? "Staff member updated." : "Staff member added.");
+            setEditor(null);
+            void staff.reload();
+          }}
+        />
+      )}
+      {dialog}
     </div>
   );
 }

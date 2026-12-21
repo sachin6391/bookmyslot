@@ -1,33 +1,28 @@
 "use client";
 
+import { Clock, Plus, Scissors } from "lucide-react";
 import { useState } from "react";
-import { Alert, Button, Card, Field, Input, formatINR } from "@/components/ui";
+import { useConfirm } from "@/components/confirm";
+import { useToast } from "@/components/toast";
+import { Alert, Badge, Button, EmptyState, Field, Input, Modal, PageHeader, Skeleton, Textarea, cx, formatINR } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
+import { formatDuration } from "@/lib/format";
 import type { Service } from "@/lib/types";
 import { useApiData } from "@/lib/useApiData";
 
 const empty = { name: "", price: "", durationMin: "30", bufferMin: "0", description: "" };
+type Form = typeof empty;
 
-export default function ServicesPage() {
-  const { data, error, reload } = useApiData<{ services: Service[] }>("/services");
-  const [form, setForm] = useState(empty);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [formError, setFormError] = useState("");
-
-  function edit(s: Service) {
-    setEditingId(s._id);
-    setForm({
-      name: s.name,
-      price: String(s.priceInPaise / 100),
-      durationMin: String(s.durationMin),
-      bufferMin: String(s.bufferMin),
-      description: s.description ?? "",
-    });
-  }
+function ServiceForm({ initial, editing, onClose, onSaved }: { initial: Form; editing: Service | null; onClose: () => void; onSaved: () => void }) {
+  const [form, setForm] = useState(initial);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [k]: e.target.value });
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setFormError("");
+    setError("");
+    setBusy(true);
     const body = {
       name: form.name,
       description: form.description || undefined,
@@ -36,78 +31,143 @@ export default function ServicesPage() {
       bufferMin: Number(form.bufferMin),
     };
     try {
-      await api(editingId ? `/services/${editingId}` : "/services", { method: editingId ? "PATCH" : "POST", body });
-      setForm(empty);
-      setEditingId(null);
-      await reload();
+      await api(editing ? `/services/${editing._id}` : "/services", { method: editing ? "PATCH" : "POST", body });
+      onSaved();
     } catch (err) {
-      setFormError(errorMessage(err));
+      setError(errorMessage(err));
+      setBusy(false);
     }
   }
 
+  return (
+    <Modal
+      title={editing ? "Edit service" : "Add a service"}
+      description="Customers see the name, description, duration and price on your booking page."
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" type="button" onClick={onClose}>Cancel</Button>
+          <Button type="submit" form="service-form" loading={busy}>{editing ? "Save changes" : "Add service"}</Button>
+        </>
+      }
+    >
+      <form id="service-form" onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+        {error && <div className="sm:col-span-2"><Alert>{error}</Alert></div>}
+        <div className="sm:col-span-2">
+          <Field label="Name"><Input required value={form.name} onChange={set("name")} placeholder="Haircut" /></Field>
+        </div>
+        <Field label="Price (₹)" hint="Use 0 for a free service.">
+          <Input required type="number" min={0} step="0.01" inputMode="decimal" value={form.price} onChange={set("price")} />
+        </Field>
+        <Field label="Duration (min)">
+          <Input required type="number" min={5} step={5} value={form.durationMin} onChange={set("durationMin")} />
+        </Field>
+        <div className="sm:col-span-2">
+          <Field label="Buffer after (min)" hint="Clean-up time after each appointment. Not shown to customers.">
+            <Input type="number" min={0} step={5} value={form.bufferMin} onChange={set("bufferMin")} />
+          </Field>
+        </div>
+        <div className="sm:col-span-2">
+          <Field label="Description"><Textarea rows={3} value={form.description} onChange={set("description")} placeholder="What's included?" /></Field>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+export default function ServicesPage() {
+  const { data, error, reload } = useApiData<{ services: Service[] }>("/services");
+  const toast = useToast();
+  const { confirm, dialog } = useConfirm();
+  const [editor, setEditor] = useState<{ service: Service | null } | null>(null);
+
+  const toForm = (s: Service): Form => ({
+    name: s.name,
+    price: String(s.priceInPaise / 100),
+    durationMin: String(s.durationMin),
+    bufferMin: String(s.bufferMin),
+    description: s.description ?? "",
+  });
+
   async function toggle(s: Service) {
-    await api(`/services/${s._id}`, { method: "PATCH", body: { isActive: !s.isActive } });
+    if (s.isActive) {
+      const ok = await confirm({
+        title: `Archive "${s.name}"?`,
+        message: "It disappears from your booking page. Existing bookings are kept, and you can restore it any time.",
+        confirmLabel: "Archive",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    try {
+      await api(`/services/${s._id}`, { method: "PATCH", body: { isActive: !s.isActive } });
+      toast.success(s.isActive ? `${s.name} archived.` : `${s.name} restored.`);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
     await reload();
   }
 
+  const services = data?.services;
+
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Services</h1>
+      <PageHeader
+        title="Services"
+        description="What customers can book, how long it takes and what it costs."
+        actions={<Button onClick={() => setEditor({ service: null })}><Plus className="h-4 w-4" aria-hidden /> Add service</Button>}
+      />
       {error && <Alert>{error}</Alert>}
-      <Card title={editingId ? "Edit service" : "Add a service"}>
-        <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {formError && <div className="sm:col-span-2 lg:col-span-4"><Alert>{formError}</Alert></div>}
-          <Field label="Name">
-            <Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          </Field>
-          <Field label="Price (₹)">
-            <Input required type="number" min={0} step="1" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
-          </Field>
-          <Field label="Duration (min)">
-            <Input required type="number" min={5} value={form.durationMin} onChange={(e) => setForm({ ...form, durationMin: e.target.value })} />
-          </Field>
-          <Field label="Buffer after (min)">
-            <Input type="number" min={0} value={form.bufferMin} onChange={(e) => setForm({ ...form, bufferMin: e.target.value })} />
-          </Field>
-          <div className="sm:col-span-2 lg:col-span-3">
-            <Field label="Description">
-              <Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-            </Field>
-          </div>
-          <div className="flex items-end gap-2">
-            <Button type="submit">{editingId ? "Save" : "Add service"}</Button>
-            {editingId && (
-              <Button type="button" variant="secondary" onClick={() => { setEditingId(null); setForm(empty); }}>
-                Cancel
-              </Button>
-            )}
-          </div>
-        </form>
-      </Card>
-      <Card>
-        <table className="w-full text-left text-sm">
-          <thead className="text-slate-500">
-            <tr><th className="py-2">Service</th><th>Price</th><th>Duration</th><th>Status</th><th /></tr>
-          </thead>
-          <tbody>
-            {data?.services.map((s) => (
-              <tr key={s._id} className="border-t border-slate-100">
-                <td className="py-2 font-medium">{s.name}</td>
-                <td>{formatINR(s.priceInPaise)}</td>
-                <td>{s.durationMin} min{s.bufferMin ? ` + ${s.bufferMin}` : ""}</td>
-                <td>{s.isActive ? <span className="text-emerald-600">Active</span> : <span className="text-slate-400">Archived</span>}</td>
-                <td className="space-x-3 text-right">
-                  <button className="text-indigo-600" onClick={() => edit(s)}>Edit</button>
-                  <button className="text-slate-500" onClick={() => void toggle(s)}>{s.isActive ? "Archive" : "Restore"}</button>
-                </td>
-              </tr>
-            ))}
-            {data?.services.length === 0 && (
-              <tr><td colSpan={5} className="py-6 text-center text-slate-500">No services yet — add your first one above.</td></tr>
-            )}
-          </tbody>
-        </table>
-      </Card>
+
+      {!services ? (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-40 rounded-2xl" />)}</div>
+      ) : services.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <EmptyState
+            icon={<Scissors className="h-5 w-5" />}
+            title="No services yet"
+            action={<Button onClick={() => setEditor({ service: null })}><Plus className="h-4 w-4" aria-hidden /> Add your first service</Button>}
+          >
+            Add what you offer, like a haircut or a consultation, and it appears on your booking page.
+          </EmptyState>
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {services.map((s) => (
+            <article key={s._id} className={cx("flex flex-col rounded-2xl border bg-white p-5 shadow-sm", s.isActive ? "border-slate-200" : "border-dashed border-slate-300 opacity-70")}>
+              <div className="flex items-start justify-between gap-3">
+                <h3 className="font-semibold text-slate-900">{s.name}</h3>
+                {s.isActive ? <Badge tone="success" dot>Active</Badge> : <Badge>Archived</Badge>}
+              </div>
+              {s.description && <p className="mt-1 line-clamp-2 text-sm text-slate-500">{s.description}</p>}
+              <div className="mt-auto pt-4">
+                <div className="text-2xl font-semibold tabular-nums text-slate-900">{s.priceInPaise ? formatINR(s.priceInPaise) : "Free"}</div>
+                <div className="mt-1 flex items-center gap-1 text-sm text-slate-500">
+                  <Clock className="h-4 w-4" aria-hidden /> {formatDuration(s.durationMin)}{s.bufferMin ? ` + ${s.bufferMin} min buffer` : ""}
+                </div>
+              </div>
+              <div className="mt-4 flex gap-2 border-t border-slate-100 pt-4">
+                <Button size="sm" variant="secondary" onClick={() => setEditor({ service: s })}>Edit</Button>
+                <Button size="sm" variant="ghost" onClick={() => void toggle(s)}>{s.isActive ? "Archive" : "Restore"}</Button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {editor && (
+        <ServiceForm
+          initial={editor.service ? toForm(editor.service) : empty}
+          editing={editor.service}
+          onClose={() => setEditor(null)}
+          onSaved={() => {
+            toast.success(editor.service ? "Service updated." : "Service added.");
+            setEditor(null);
+            void reload();
+          }}
+        />
+      )}
+      {dialog}
     </div>
   );
 }

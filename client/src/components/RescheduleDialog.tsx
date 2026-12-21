@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Alert, Button } from "./ui";
+import { Alert, Button, Modal, Skeleton, cx } from "./ui";
 import { api, errorMessage } from "@/lib/api";
 import { formatDateTime, formatTime } from "@/lib/format";
 import type { Booking } from "@/lib/types";
@@ -22,9 +22,10 @@ function dayLabel(date: string) {
 }
 
 const chip = (active: boolean) =>
-  `rounded-lg border px-3 py-2 text-sm whitespace-nowrap transition ${
-    active ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-200 bg-white hover:border-indigo-300"
-  }`;
+  cx(
+    "rounded-lg border px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors",
+    active ? "border-indigo-600 bg-indigo-600 text-white shadow-sm" : "border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50",
+  );
 
 /** Pick a new date and time for a confirmed booking. Same service and price, so no payment step. */
 export function RescheduleDialog({
@@ -90,49 +91,51 @@ export function RescheduleDialog({
 
   const currentTime = new Date(booking.startAt).getTime();
 
+  const free = slots?.filter((s) => new Date(s.startAt).getTime() !== currentTime);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Reschedule booking">
-      <div className="flex max-h-[90vh] w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-xl bg-white p-5 shadow-xl">
-        <div>
-          <h2 className="text-lg font-semibold">Reschedule</h2>
-          <p className="text-sm text-slate-600">
-            {booking.serviceId?.name} · now {formatDateTime(booking.startAt, timeZone)}
-          </p>
-        </div>
-
+    <Modal
+      title="Reschedule booking"
+      description={<>{booking.serviceId?.name} · currently {formatDateTime(booking.startAt, timeZone)}</>}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>Close</Button>
+          <Button onClick={() => void confirmMove()} disabled={!picked} loading={busy}>
+            {busy ? "Moving…" : picked ? `Move to ${formatDateTime(picked, timeZone)}` : "Pick a time"}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
         {error && <Alert>{error}</Alert>}
-
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          {days.map((d) => (
-            <button key={d} onClick={() => chooseDate(d)} className={chip(d === date)}>
-              {dayLabel(d)}
-            </button>
-          ))}
+        <div>
+          <div className="mb-2 text-sm font-medium text-slate-700">Date</div>
+          <div className="scrollbar-none -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+            {days.map((d) => (
+              <button key={d} onClick={() => chooseDate(d)} className={chip(d === date)} aria-pressed={d === date}>
+                {dayLabel(d)}
+              </button>
+            ))}
+          </div>
         </div>
-
-        {slots === null ? (
-          <p className="text-sm text-slate-500">Loading times…</p>
-        ) : slots.length === 0 ? (
-          <p className="text-sm text-slate-500">No free times on this day.</p>
-        ) : (
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-            {slots
-              .filter((s) => new Date(s.startAt).getTime() !== currentTime)
-              .map((s) => (
-                <button key={s.startAt} onClick={() => setPicked(s.startAt)} className={chip(picked === s.startAt)}>
+        <div>
+          <div className="mb-2 text-sm font-medium text-slate-700">Time</div>
+          {free === undefined ? (
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">{Array.from({ length: 10 }, (_, i) => <Skeleton key={i} className="h-9" />)}</div>
+          ) : free.length === 0 ? (
+            <p className="rounded-lg bg-slate-50 px-3 py-6 text-center text-sm text-slate-500">No free times on this day. Try another date.</p>
+          ) : (
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+              {free.map((s) => (
+                <button key={s.startAt} onClick={() => setPicked(s.startAt)} className={chip(picked === s.startAt)} aria-pressed={picked === s.startAt}>
                   {formatTime(s.startAt, timeZone)}
                 </button>
               ))}
-          </div>
-        )}
-
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>Close</Button>
-          <Button onClick={() => void confirmMove()} disabled={!picked || busy}>
-            {busy ? "Moving…" : picked ? `Move to ${formatDateTime(picked, timeZone)}` : "Pick a time"}
-          </Button>
+            </div>
+          )}
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

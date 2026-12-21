@@ -414,3 +414,40 @@ late-cancel fees, so the owner can see why revenue is higher than bookings × pr
    The booking already stores `refund: { status, amountInPaise }` for lists, kept in sync by the refund service, so the aggregation stays a single-collection `$facet` with no `$lookup` per row.
 4. **How did you test it?**
    One integration test inserts every case — confirmed, late cancel, pending refund, full refund, unpaid cancel, 0% refund, expired — and checks totals, the daily series, busiest hours and top services.
+
+---
+
+## Phase 13 — UI overhaul
+
+### How I explain it
+"The features worked but the UI looked like a prototype. I rebuilt it around a small design system instead of
+restyling page by page: `Button` (variants, sizes, loading state), `Badge`, `Card`, `PageHeader`, `EmptyState`,
+`Skeleton`, an accessible `Modal`, a promise-based `useConfirm()` that replaces `window.confirm`, and app-wide
+toasts. Every page then uses the same pieces, so spacing, colours and states are consistent.
+
+The biggest UX fix was on the owner's bookings page: it loaded up to 200 rows at once. I added server-side
+pagination, an Upcoming/Past split, status and staff filters, and search by customer name, email or phone. The
+search is a case-insensitive regex, but I escape the user's text first, so `rahul.k` matches only that email and
+`(` doesn't crash the query. It is still filtered by `businessId` first, so search can never cross tenants.
+
+The public booking page now has the business up top (hours today, address, phone), service cards with
+descriptions, times grouped into morning/afternoon/evening, a sticky summary with the price and cancellation
+policy, and a confirmation screen with 'Add to Google Calendar'. On phones it scrolls to the next step after
+each choice.
+
+I also fixed real bugs I found while reviewing: archiving a service, deactivating staff and removing a holiday
+had no error handling (a failed request silently did nothing); working-hours time inputs had no labels for
+screen readers; and fonts came from Google Fonts at build time, so offline builds fell back to Arial. Fonts are
+now self-hosted with the `geist` package."
+
+### Questions
+1. **Why build a design system for a small app?**
+   Consistency and speed. When the loading button, confirm dialog and empty state exist once, every page gets them right, and a fix lands everywhere.
+2. **Why server-side pagination instead of paging in the browser?**
+   A busy salon has thousands of bookings. Sending all of them is slow and wastes memory; the API returns one page plus `total`, and MongoDB uses the `(businessId, startAt)` index.
+3. **What can go wrong with search?**
+   Regex injection: user text like `.*` or `(` would change or break the query. I escape it, cap it at 80 characters in Zod, and always scope by `businessId`.
+4. **How did you make the modal accessible?**
+   `role="dialog"`, `aria-modal`, labelled by its title, focus moves in on open and back on close, Tab is trapped inside, Escape and the backdrop close it, and body scroll is locked.
+5. **How did you test the UI?**
+   The E2E suite drives the new UI by roles and labels. A new test searches for a booking, checks Escape closes the confirm dialog without cancelling, then cancels and sees the toast. I also took screenshots of every page on desktop and mobile and fixed what looked wrong.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentType, type ReactNode } from "react";
 import {
   Area,
   AreaChart,
@@ -18,7 +18,7 @@ import { hourLabel } from "@/lib/format";
 import type { DashboardStats } from "@/lib/types";
 
 // Single-series charts: one validated hue, text stays in text colors, recessive grid.
-const SERIES = "#257de0";
+const SERIES = "#4f46e5"; // indigo-600, the brand colour: 6.3:1 on white
 const GRID = "#e2e8f0";
 const AXIS_TEXT = { fill: "#64748b", fontSize: 12 };
 
@@ -35,7 +35,7 @@ function TooltipBox({ title, value }: { title: string; value: string }) {
 export function ChartCard({ title, chart, table }: { title: string; chart: ReactNode; table: ReactNode }) {
   const [showTable, setShowTable] = useState(false);
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
         <button onClick={() => setShowTable(!showTable)} className="text-xs font-medium text-indigo-600">
@@ -173,12 +173,29 @@ export function TopServicesChart({ data }: { data: DashboardStats["topServices"]
   );
 }
 
-export function StatTile({ label, value, hint }: { label: string; value: string; hint?: string }) {
+export function StatTile({
+  label,
+  value,
+  hint,
+  icon: Icon,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  icon?: ComponentType<{ className?: string }>;
+}) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">{value}</div>
-      {hint && <div className="mt-0.5 text-xs text-slate-500">{hint}</div>}
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-sm font-medium text-slate-500">{label}</div>
+        {Icon && (
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600" aria-hidden>
+            <Icon className="h-4 w-4" />
+          </span>
+        )}
+      </div>
+      <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-slate-900 sm:text-3xl">{value}</div>
+      {hint && <div className="mt-1 text-xs text-slate-500">{hint}</div>}
     </div>
   );
 }

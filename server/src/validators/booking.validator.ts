@@ -26,6 +26,9 @@ export const listBookingsQuerySchema = z.object({
   to: z.iso.datetime({ offset: true }).optional(),
   status: z.enum(BOOKING_STATUSES).optional(),
   staffId: objectId.optional(),
+  when: z.enum(['upcoming', 'past']).optional(),
+  q: z.string().trim().max(80).optional(), // customer name, email or phone
+  page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
 

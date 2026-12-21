@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AuthCard } from "@/components/AuthCard";
-import { Alert, Button, Field, Input } from "@/components/ui";
+import { Alert, Button, Field, Input, PasswordInput } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { homeFor, useAuth } from "@/lib/auth";
 
@@ -31,6 +31,7 @@ export default function LoginPage() {
   return (
     <AuthCard
       title="Log in"
+      subtitle="Welcome back. Log in to manage your bookings."
       footer={
         <>
           New here?{" "}
@@ -46,9 +47,9 @@ export default function LoginPage() {
           <Input name="email" type="email" required autoComplete="email" />
         </Field>
         <Field label="Password">
-          <Input name="password" type="password" required autoComplete="current-password" />
+          <PasswordInput name="password" required autoComplete="current-password" />
         </Field>
-        <Button disabled={busy}>{busy ? "Logging in…" : "Log in"}</Button>
+        <Button size="lg" loading={busy}>{busy ? "Logging in…" : "Log in"}</Button>
       </form>
     </AuthCard>
   );

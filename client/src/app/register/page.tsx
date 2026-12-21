@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AuthCard } from "@/components/AuthCard";
-import { Alert, Button, Field, Input, Select } from "@/components/ui";
+import { Alert, Button, Field, Input, PasswordInput, Select } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { homeFor, useAuth } from "@/lib/auth";
 
@@ -36,6 +36,7 @@ export default function RegisterPage() {
   return (
     <AuthCard
       title="Create your account"
+      subtitle="Free to start. Set up your booking page in a few minutes."
       footer={
         <>
           Already have an account?{" "}
@@ -53,8 +54,8 @@ export default function RegisterPage() {
         <Field label="Email">
           <Input name="email" type="email" required autoComplete="email" />
         </Field>
-        <Field label="Password (min 8 characters)">
-          <Input name="password" type="password" required minLength={8} autoComplete="new-password" />
+        <Field label="Password" hint="At least 8 characters.">
+          <PasswordInput name="password" required minLength={8} autoComplete="new-password" />
         </Field>
         <Field label="I am a">
           <Select name="role" defaultValue="owner">
@@ -62,7 +63,7 @@ export default function RegisterPage() {
             <option value="customer">Customer</option>
           </Select>
         </Field>
-        <Button disabled={busy}>{busy ? "Creating…" : "Create account"}</Button>
+        <Button size="lg" loading={busy}>{busy ? "Creating…" : "Create account"}</Button>
       </form>
     </AuthCard>
   );

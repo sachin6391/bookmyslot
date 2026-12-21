@@ -11,7 +11,7 @@ import { idParam } from '../validators/common';
 
 export async function list(req: Request, res: Response) {
   const q = parse(listBookingsQuerySchema, req.query);
-  res.json({ bookings: await bookingService.listBookings(req.user!, q) });
+  res.json(await bookingService.listBookings(req.user!, q));
 }
 
 export async function mine(req: Request, res: Response) {
