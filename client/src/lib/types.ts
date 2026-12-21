@@ -89,7 +89,7 @@ export interface Booking {
 export interface DashboardStats {
   timezone: string;
   days: number;
-  totals: { revenue: number; bookings: number; upcoming: number; averageTicket: number };
+  totals: { revenue: number; cancellationRevenue: number; bookings: number; upcoming: number; averageTicket: number };
   revenueByDay: { date: string; revenue: number; bookings: number }[];
   busiestHours: { hour: number; bookings: number }[];
   topServices: { serviceId: string; name: string; bookings: number; revenue: number }[];

@@ -63,7 +63,15 @@ export default function DashboardPage() {
       {isOwner && stats.data && (
         <>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <StatTile label="Revenue" value={formatINR(stats.data.totals.revenue)} hint={`last ${days} days`} />
+            <StatTile
+              label="Revenue"
+              value={formatINR(stats.data.totals.revenue)}
+              hint={
+                stats.data.totals.cancellationRevenue > 0
+                  ? `last ${days} days · incl. ${formatINR(stats.data.totals.cancellationRevenue)} late-cancel fees`
+                  : `last ${days} days`
+              }
+            />
             <StatTile label="Bookings" value={String(stats.data.totals.bookings)} hint={`last ${days} days`} />
             <StatTile label="Upcoming" value={String(stats.data.totals.upcoming)} hint="confirmed" />
             <StatTile label="Avg. ticket" value={formatINR(stats.data.totals.averageTicket)} />

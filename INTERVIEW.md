@@ -185,7 +185,8 @@ These side effects are wrapped so that a Redis or socket failure is logged but n
 "The dashboard stats come from one MongoDB aggregation with `$facet`, so one query returns four results:
 revenue per day, busiest hours, top services and totals. Dates are grouped with `$dateToString` and `$hour`
 using the business timezone; otherwise a 9:30 AM booking in India would be counted at 4 AM UTC. Days with no
-bookings are filled with zeros in code, so the chart's time axis has no gaps. Only confirmed bookings count.
+bookings are filled with zeros in code, so the chart's time axis has no gaps. Booking counts and busiest hours use
+confirmed bookings only; revenue also includes the fee kept from late cancellations (see Phase 12).
 
 On the client I use Recharts: an area chart for revenue over time and bar charts for busiest hours and top
 services. Each chart has a tooltip on hover and a 'Show table' toggle with the exact numbers, which also helps
@@ -383,5 +384,33 @@ from a previous run. CI runs it as its own job and uploads the trace and screens
 4. **Why a production build instead of `next dev`?**
    It's what users get: no dev-only behaviour, and the same build CI ships. It also lets the e2e stack run on its own port next to my normal dev server.
 5. **Why only three E2E tests?**
-   They're slow and expensive compared to API tests, so they cover the money-critical journeys end to end. The edge cases (races, policies, idempotency) live in the 53 faster integration tests.
+   They're slow and expensive compared to API tests, so they cover the money-critical journeys end to end. The edge cases (races, policies, idempotency) live in the 54 faster integration tests.
 
+---
+
+## Phase 12 — Revenue that matches the money
+
+### How I explain it
+"After refunds existed, the dashboard was wrong: revenue counted only confirmed bookings. If a customer cancelled
+late and got 50% back, the business still kept the other 50%, but the chart showed zero. So I changed what
+revenue means: **the money the business keeps**, not the price of confirmed bookings.
+
+In the `$facet` aggregation I add one computed field, `kept`, per booking:
+- confirmed → the full price;
+- cancelled after payment (`paidAt` set) → price minus `refund.amountInPaise`;
+- anything else (unpaid cancel, failed, expired) → 0.
+
+A refund that is still *pending* or has *failed* is subtracted too: that money is owed to the customer, so
+counting it as revenue would overstate the numbers. Booking counts, busiest hours and the average ticket still use
+confirmed bookings only, because a cancelled appointment never happened. The revenue tile shows how much came from
+late-cancel fees, so the owner can see why revenue is higher than bookings × price."
+
+### Questions
+1. **Why subtract a refund that hasn't gone through yet?**
+   Revenue should be conservative. The business has promised that money back; if the refund fails, the owner retries it, it doesn't become income.
+2. **Why not count the cancelled booking in "bookings"?**
+   Bookings measures appointments. Mixing in cancellations would inflate the busiest-hours chart and lower the average ticket.
+3. **Why use the booking's copy of the refund instead of joining payments?**
+   The booking already stores `refund: { status, amountInPaise }` for lists, kept in sync by the refund service, so the aggregation stays a single-collection `$facet` with no `$lookup` per row.
+4. **How did you test it?**
+   One integration test inserts every case — confirmed, late cancel, pending refund, full refund, unpaid cancel, 0% refund, expired — and checks totals, the daily series, busiest hours and top services.

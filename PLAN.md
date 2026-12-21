@@ -185,6 +185,7 @@ Client connects with access token -> joins room `business:<id>`. Events: `bookin
 | 9 | Refunds: Razorpay Refunds API, cancellation policy (full refund until N hours, then X%), auto-refund of late payments, `refund.*` webhooks, owner retry |
 | 10 | Reschedule: move a confirmed booking to a new time in one transaction (same service, no new payment), reminders re-scheduled |
 | 11 | Playwright E2E for the booking flow (free + paid with a fake Razorpay), self-contained e2e server, CI job |
+| 12 | Analytics revenue = money kept: confirmed price + late-cancel fees (price − refund); counts stay confirmed-only |
 
 ### Refund rules (phase 9)
 - Business fields `freeCancelHours` (default 24) and `lateCancelRefundPercent` (default 50).

@@ -22,7 +22,7 @@ The owner watches new bookings arrive live on a dashboard with revenue and busie
 - **Refunds** — cancellation policy per business (full refund until N hours before, then X%), automatic Razorpay refunds on cancel and for late payments, `refund.*` webhooks, owner can retry a failed refund. A refund is claimed atomically first, so it is never sent twice.
 - **Rescheduling** — customers and owners move a booking to a new time with the same three double-booking layers; reminders follow the new time.
 - **Reminders** — BullMQ jobs: confirmation, 24 hours before, 1 hour before; auto-expiry of unpaid holds.
-- **Live dashboard** — Socket.io pushes new bookings to the owner's room only; charts for revenue, busiest hours and top services.
+- **Live dashboard** — Socket.io pushes new bookings to the owner's room only; charts for revenue (including fees kept from late cancellations), busiest hours and top services.
 - **Production-ready** — Zod validation everywhere, Docker, docker-compose, GitHub Actions CI, deploy guide.
 
 ## Tech stack
@@ -217,7 +217,7 @@ jobs (reminders) are switched off. Everything else works.
 ### Tests
 ```bash
 cd server
-npm test        # 53 tests: auth, tenant isolation, slot engine, concurrency, payments, refunds, reschedule, webhooks, sockets, analytics
+npm test        # 54 tests: auth, tenant isolation, slot engine, concurrency, payments, refunds, reschedule, webhooks, sockets, analytics
 npm run lint    # ESLint + tsc --noEmit
 
 cd ../client
